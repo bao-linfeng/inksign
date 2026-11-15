@@ -92,31 +92,3 @@ export function resizeFromCorner(rect: PlacementRect, corner: Corner, dx: number
     height,
   }, page)
 }
-
-/** Space between a signature and the date added under it, in page units */
-const BELOW_GAP = 4
-
-/**
- * Where a date `height` page units high goes when added under `anchor` (PRD FR-09): centred
- * below it, or above it when the page ends first; always on the page.
- */
-export function rectBelow(anchor: PlacementRect, page: PageSize, aspect: number, height: number): PlacementRect {
-  const box = toBox(anchor, page)
-  const scale = Math.min(1, page.width / (height * aspect), page.height / height)
-  const size = { width: height * aspect * scale, height: height * scale }
-  const below = box.y + box.height + BELOW_GAP
-  const y = below + size.height <= page.height ? below : box.y - BELOW_GAP - size.height
-  return clampToPage(toRect({ x: box.x + (box.width - size.width) / 2, y, ...size }, page))
-}
-
-/**
- * Fits `rect` to an image of another `aspect` (e.g. a date in a longer format): same height and
- * horizontal centre, smaller when it would not fit the page.
- */
-export function refitAspect(rect: PlacementRect, page: PageSize, aspect: number): PlacementRect {
-  const box = toBox(rect, page)
-  const scale = Math.min(1, page.width / (box.height * aspect))
-  const height = box.height * scale
-  const width = height * aspect
-  return clampToPage(toRect({ x: box.x + (box.width - width) / 2, y: box.y + (box.height - height) / 2, width, height }, page))
-}

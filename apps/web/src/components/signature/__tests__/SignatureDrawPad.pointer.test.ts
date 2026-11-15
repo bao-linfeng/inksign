@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { Select } from '@repo/ui/components/select'
 import { enableAutoUnmount, mount } from '@vue/test-utils'
 import SignaturePad from 'signature_pad'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -49,9 +50,17 @@ describe('signatureDrawPad with real signature_pad pointer handling', () => {
     vi.unstubAllGlobals()
   })
 
-  function setup(pointerType = 'pen') {
+  function setup(pointerType = 'pen', attachToDocument = false) {
     const toData = vi.spyOn(SignaturePad.prototype, 'toData')
-    const wrapper = mount(SignatureDrawPad)
+    const wrapper = mount(SignatureDrawPad, {
+      attachTo: attachToDocument ? document.body : undefined,
+      global: {
+        stubs: {
+          PopoverContent: { template: '<div><slot /></div>' },
+          SelectPortal: { template: '<slot />' },
+        },
+      },
+    })
     const canvas = wrapper.get('canvas').element
     const pad = toData.mock.contexts[0] as SignaturePad
     const captured = new Set<number>()
@@ -109,7 +118,14 @@ describe('signatureDrawPad with real signature_pad pointer handling', () => {
       expect(call[2]).toBeCloseTo(1.5)
 
     arc.mockClear()
-    await wrapper.get('[aria-label="蓝色"]').trigger('click')
+    const paletteTrigger = wrapper.get('[aria-label="笔迹颜色：黑色"]')
+    await paletteTrigger.trigger('click')
+    expect(paletteTrigger.attributes('aria-expanded')).toBe('true')
+    const colors = wrapper.get('[role="radiogroup"][aria-label="笔迹颜色"]')
+    expect(colors.findAll('[role="radio"]')).toHaveLength(9)
+    await colors.get('[aria-label="蓝色"]').trigger('click')
+    expect(paletteTrigger.attributes('aria-expanded')).toBe('false')
+    expect(paletteTrigger.attributes('aria-label')).toBe('笔迹颜色：蓝色')
     expect(arc.mock.calls.length).toBeGreaterThan(20)
     for (const call of arc.mock.calls)
       expect(call[2]).toBeCloseTo(1.5)
@@ -122,6 +138,34 @@ describe('signatureDrawPad with real signature_pad pointer handling', () => {
     expect(arc.mock.calls.length).toBeGreaterThan(20)
     for (const call of arc.mock.calls)
       expect(call[2]).toBeCloseTo(scaledRadius)
+  })
+
+  it('selects a numeric 5px width through the shared Select menu for existing strokes and new dots', async () => {
+    const { wrapper, pad, pointer } = setup('pen', true)
+    pointer('pointerdown', 40, 40)
+    pointer('pointermove', 80, 60)
+    pointer('pointerup', 120, 80)
+    const original = structuredClone(pad.toData()[0]!)
+    const trigger = wrapper.get('[aria-label="笔画粗细"]')
+    await trigger.trigger('keydown', { key: 'Enter' })
+    await vi.advanceTimersByTimeAsync(50)
+    expect(trigger.attributes('aria-expanded')).toBe('true')
+    const coarse = wrapper.findAll('[role="option"]').find(option => option.text() === '粗 · 5px')!
+    expect(coarse.exists()).toBe(true)
+    await coarse.trigger('keydown', { key: 'Enter' })
+    await vi.advanceTimersByTimeAsync(50)
+
+    expect(wrapper.findComponent(Select).props('modelValue')).toBe(5)
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+    expect(pad).toMatchObject({ minWidth: 2.5, maxWidth: 2.5, dotSize: 2.5 })
+    expect(pad.toData()[0]).toMatchObject({ minWidth: 2.5, maxWidth: 2.5, dotSize: 2.5, points: original.points, penColor: original.penColor })
+    const arc = vi.mocked(context.arc)
+    arc.mockClear()
+    pointer('pointerdown', 200, 100, 8)
+    pointer('pointerup', 200, 100, 8)
+    expect(arc).toHaveBeenCalledTimes(1)
+    expect(arc.mock.calls[0]![2]).toBe(2.5)
+    expect(pad.toData()[1]).toMatchObject({ minWidth: 2.5, maxWidth: 2.5, dotSize: 2.5 })
   })
 
   it('keeps sampling one continuous stroke across resize notifications and fits every point after pointerup', () => {

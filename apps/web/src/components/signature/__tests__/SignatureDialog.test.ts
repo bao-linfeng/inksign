@@ -7,9 +7,12 @@ import { defineComponent, h } from 'vue'
 
 import { downloadBytes } from '@/services/download'
 import { closeVault, listSignatures, saveSignature } from '@/services/signature-vault'
+import { renderTextSignature } from '@/services/text-signature'
 import { useLibraryStore } from '@/stores/library'
 
+import { encodePng } from '../../../../tests/helpers/png'
 import SignatureDialog from '../SignatureDialog.vue'
+import SignatureTextPad from '../SignatureTextPad.vue'
 import 'fake-indexeddb/auto'
 
 vi.mock('@/services/download', async importOriginal => ({
@@ -17,7 +20,13 @@ vi.mock('@/services/download', async importOriginal => ({
   downloadBytes: vi.fn(),
 }))
 
+vi.mock('@/services/text-signature', async importOriginal => ({
+  ...await importOriginal<typeof import('@/services/text-signature')>(),
+  renderTextSignature: vi.fn(),
+}))
+
 const image = { pngBytes: new Uint8Array([0x89, 0x50, 0x4E, 0x47, 1]), width: 300, height: 100 }
+const textImage = { pngBytes: encodePng(20, 10, (x, y) => x === y ? [112, 26, 44, 255] : [0, 0, 0, 0]), width: 20, height: 10 }
 const DrawPad = defineComponent({
   props: { expanded: Boolean },
   emits: ['change', 'update:expanded'],
@@ -31,7 +40,7 @@ const DrawPad = defineComponent({
 })
 
 function button(label: string) {
-  const found = [...document.body.querySelectorAll('button')].find(el => el.textContent?.trim() === label)
+  const found = [...document.body.querySelectorAll('button')].find(el => el.textContent?.trim() === label || el.getAttribute('aria-label') === label)
   if (!found)
     throw new Error(`Button not found: ${label}`)
   return found
@@ -72,6 +81,7 @@ describe('signatureDialog library flow', () => {
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:signature')
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
     vi.mocked(downloadBytes).mockReset()
+    vi.mocked(renderTextSignature).mockReset().mockResolvedValue(textImage)
   })
 
   afterEach(() => {
@@ -101,7 +111,7 @@ describe('signatureDialog library flow', () => {
     await click('模拟手写')
     expect(document.body.querySelector('[role="checkbox"]')).toBeNull()
     expect(document.body.querySelector('input[type="password"]')).toBeNull()
-    await click('保存并使用')
+    await click('使用此签名')
 
     expect(document.body.textContent).toContain('不具备证书数字签名的防篡改与身份认证能力')
     expect(await listSignatures()).toEqual([])
@@ -110,9 +120,95 @@ describe('signatureDialog library flow', () => {
     await vi.waitFor(() => expect(wrapper.emitted('create')).toHaveLength(1))
 
     const [entry] = await listSignatures()
-    expect(entry).toMatchObject({ encrypted: true, protection: 'library', name: '全名' })
+    expect(entry).toMatchObject({ encrypted: true, protection: 'library', name: '签名 1' })
     expect(entry!.pngBytes).toBeUndefined()
     expect(wrapper.emitted('create')![0]![2]).toBe(entry!.id)
+  })
+
+  it('downloads and uses the exact text preview PNG without implicitly persisting its draft', async () => {
+    const wrapper = await mountDialog()
+    const writeLocal = vi.spyOn(Storage.prototype, 'setItem')
+    const save = vi.spyOn(useLibraryStore(), 'save')
+    await click('文字')
+    expect(button('使用此签名').disabled).toBe(true)
+    await input('text-signature-value', '张三')
+    expect(renderTextSignature).toHaveBeenCalledTimes(1)
+    const previewBlob = vi.mocked(URL.createObjectURL).mock.calls.at(-1)![0] as Blob
+    expect(new Uint8Array(await previewBlob.arrayBuffer())).toEqual(textImage.pngBytes)
+    expect(wrapper.emitted('create')).toBeUndefined()
+    expect(await listSignatures()).toEqual([])
+    await click('使用此签名')
+
+    expect(wrapper.emitted('create')).toEqual([['text', textImage, undefined]])
+    expect((wrapper.emitted('create')![0]![1] as typeof textImage).pngBytes).toBe(textImage.pngBytes)
+    expect(save).not.toHaveBeenCalled()
+    expect(writeLocal).not.toHaveBeenCalled()
+    expect(await listSignatures()).toEqual([])
+    expect(renderTextSignature).toHaveBeenCalledTimes(1)
+    expect(useLibraryStore().settings.autoSave).toBe(false)
+  })
+
+  it('keeps text and font drafts mounted across tabs without rerendering or saving them', async () => {
+    const wrapper = await mountDialog()
+    await click('文字')
+    await input('text-signature-value', '李四')
+    document.body.querySelector<HTMLButtonElement>('[role="radio"][aria-label="王羲之风"]')!.click()
+    await flushPromises()
+    const pad = wrapper.findComponent(SignatureTextPad).vm.$
+    const renders = vi.mocked(renderTextSignature).mock.calls.length
+    const preview = document.body.querySelector<HTMLImageElement>('img[alt="文字签名预览"]')!.src
+
+    await click('手写')
+    await click('上传图片')
+    await click('文字')
+
+    expect(wrapper.findComponent(SignatureTextPad).vm.$).toBe(pad)
+    expect(document.body.querySelector<HTMLInputElement>('#text-signature-value')!.value).toBe('李四')
+    expect(document.body.querySelector('[role="radio"][aria-label="王羲之风"]')!.getAttribute('aria-checked')).toBe('true')
+    expect(document.body.querySelector<HTMLImageElement>('img[alt="文字签名预览"]')!.src).toBe(preview)
+    expect(renderTextSignature).toHaveBeenCalledTimes(renders)
+    expect(await listSignatures()).toEqual([])
+    await click('使用此签名')
+    expect(wrapper.emitted('create')).toEqual([['text', textImage, undefined]])
+  })
+
+  it('uses text from the library flow without asking for a signature name', async () => {
+    const manager = await mountDialog(true)
+    await click('文字')
+    await input('text-signature-value', '张三')
+    expect(await listSignatures()).toEqual([])
+    await click('保存签名')
+    expect(document.body.textContent).toContain('将签名保存到本设备？')
+    await click('了解并保存')
+    await vi.waitFor(() => expect(useLibraryStore().entries).toHaveLength(1))
+    await flushPromises()
+    const [entry] = await listSignatures()
+    expect(entry).toMatchObject({ name: '签名 1', naturalWidth: textImage.width, naturalHeight: textImage.height, pngBytes: textImage.pngBytes })
+    expect(manager.emitted('create')).toBeUndefined()
+    expect(document.body.querySelector<HTMLInputElement>('#text-signature-value')!.value).toBe('')
+    expect(renderTextSignature).toHaveBeenCalledTimes(1)
+    expect(await listSignatures()).toHaveLength(1)
+  })
+
+  it('uses the same generated text PNG for an explicitly enabled automatic save', async () => {
+    const library = useLibraryStore()
+    await library.preferences({ autoSave: true })
+    const wrapper = await mountDialog()
+    const save = vi.spyOn(library, 'save')
+    await click('文字')
+    await input('text-signature-value', '张三')
+    expect(save).not.toHaveBeenCalled()
+    await click('使用此签名')
+    expect(document.body.textContent).toContain('不具备证书数字签名的防篡改与身份认证能力')
+    await click('了解并保存')
+    await vi.waitFor(() => expect(wrapper.emitted('create')).toHaveLength(1))
+
+    const [entry] = await listSignatures()
+    expect(save).toHaveBeenCalledWith('签名 1', textImage)
+    expect(save.mock.calls[0]![1].pngBytes).toBe(textImage.pngBytes)
+    expect(entry!.pngBytes).toEqual(textImage.pngBytes)
+    expect(wrapper.emitted('create')).toEqual([['text', textImage, entry!.id]])
+    expect(renderTextSignature).toHaveBeenCalledTimes(1)
   })
 
   it('keeps the same drawing mounted through expanded mode and exports after returning', async () => {
@@ -132,8 +228,6 @@ describe('signatureDialog library flow', () => {
     expect(document.body.querySelector('.signature-dialog-expanded')).toBeNull()
     expect(dialog.classList.contains('translate-x-[-50%]')).toBe(true)
     expect(dialog.classList.contains('translate-y-[-50%]')).toBe(true)
-    await click('下载 PNG')
-    expect(downloadBytes).toHaveBeenCalledWith(image.pngBytes, '签名_全名.png', 'image/png')
     await click('使用此签名')
     expect(wrapper.emitted('create')).toEqual([['draw', image, undefined]])
   })
@@ -157,7 +251,7 @@ describe('signatureDialog library flow', () => {
     expect(wrapper.emitted('create')).toEqual([['image', image, entry.id]])
   })
 
-  it('rejects a wrong PIN and unlocks the entire library once for download and reuse', async () => {
+  it('rejects a wrong PIN and unlocks the entire library once for reuse', async () => {
     const library = useLibraryStore()
     await library.setPin('', 'secret1')
     const first = await library.save('全名', image)
@@ -165,8 +259,7 @@ describe('signatureDialog library flow', () => {
     await library.lock()
     const wrapper = await mountDialog()
     const card = document.body.querySelector<HTMLButtonElement>('[aria-label="解锁签名：全名"]')!.closest('li')!
-    const download = [...card.querySelectorAll('button')].find(el => el.textContent?.trim() === '下载 PNG 备份')!
-    download.click()
+    card.querySelector<HTMLButtonElement>('[aria-label="解锁签名：全名"]')!.click()
     await flushPromises()
     await input('pin-current', 'wrong1')
     await click('解锁')
@@ -174,15 +267,17 @@ describe('signatureDialog library flow', () => {
     expect(downloadBytes).not.toHaveBeenCalled()
     await input('pin-current', 'secret1')
     await click('解锁')
-    await vi.waitFor(() => expect(downloadBytes).toHaveBeenCalledWith(image.pngBytes, '签名_全名.png', 'image/png'))
+    await vi.waitFor(() => expect(library.bytesOf(first.id)).toEqual(image.pngBytes))
     expect(library.bytesOf(first.id)).toEqual(image.pngBytes)
     expect(library.bytesOf(second.id)).toEqual(image.pngBytes)
     expect(document.body.querySelector('#pin-current')).toBeNull()
-    expect(document.body.querySelector('[role="tab"][data-state="active"]')!.textContent).toContain('我的签名')
+    await vi.waitFor(() => expect(wrapper.emitted('create')).toEqual([['image', image, first.id]]))
+
+    const consumer = await mountDialog()
     document.body.querySelector<HTMLButtonElement>('[aria-label="使用签名：简签"]')!.click()
     await flushPromises()
     expect(document.body.querySelector('#pin-current')).toBeNull()
-    expect(wrapper.emitted('create')).toEqual([['image', image, second.id]])
+    expect(consumer.emitted('create')).toEqual([['image', image, second.id]])
   })
 
   it('continues automatic saving only after unlocking the library', async () => {
@@ -194,7 +289,7 @@ describe('signatureDialog library flow', () => {
     const wrapper = await mountDialog()
     await click('手写')
     await click('模拟手写')
-    await click('保存并使用')
+    await click('使用此签名')
 
     expect(document.body.querySelector('#pin-current')).not.toBeNull()
     expect(await listSignatures()).toHaveLength(1)
@@ -205,7 +300,7 @@ describe('signatureDialog library flow', () => {
 
     const entries = await listSignatures()
     const saved = entries.find(entry => entry.id !== existing.id)!
-    expect(saved).toMatchObject({ name: '全名', encrypted: true, protection: 'library' })
+    expect(saved).toMatchObject({ name: '签名 2', encrypted: true, protection: 'library' })
     expect(saved.pngBytes).toBeUndefined()
     expect(wrapper.emitted('create')).toEqual([['draw', image, saved.id]])
   })
@@ -239,22 +334,19 @@ describe('signatureDialog library flow', () => {
     expect(wrapper.emitted('update:open')).toBeUndefined()
   })
 
-  it('only exposes use, download, rename and delete actions for saved signatures', async () => {
+  it('only exposes use, download and delete actions for saved signatures', async () => {
     const library = useLibraryStore()
     await library.save('旧名称', image)
     await library.setPin('', 'secret1')
     await mountDialog(true)
     const labels = [...document.body.querySelectorAll('button')].map(el => el.textContent?.trim())
-    expect(labels).toEqual(expect.arrayContaining(['下载 PNG 备份', '重命名', '删除']))
+    const accessibleLabels = [...document.body.querySelectorAll('button')].map(el => el.getAttribute('aria-label'))
+    expect(accessibleLabels).toEqual(expect.arrayContaining(['下载签名 PNG 备份：旧名称', '删除签名：旧名称']))
+    expect(labels).not.toContain('重命名')
     for (const label of ['设置 PIN', '修改 PIN', '移除 PIN', '锁定', '清空全部', '清空全部签名'])
       expect(labels).not.toContain(label)
     expect(document.body.querySelector('input[type="password"]')).toBeNull()
-    await click('重命名')
-    await input('signature-rename', '新名称')
-    await click('保存名称')
-    await vi.waitFor(() => expect(useLibraryStore().entries[0]!.name).toBe('新名称'))
-    await flushPromises()
-    await click('删除')
+    await click('删除签名：旧名称')
     expect(await listSignatures()).toHaveLength(1)
     await click('确认删除')
     await vi.waitFor(() => expect(useLibraryStore().entries).toEqual([]))

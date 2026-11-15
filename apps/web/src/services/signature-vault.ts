@@ -235,11 +235,6 @@ async function find(id: string) {
   return entry
 }
 
-export async function renameSignature(id: string, name: string): Promise<StoredSignature> {
-  const entry = await find(id)
-  return replace({ ...entry, name: normalizeName(name) || entry.name })
-}
-
 /**
  * The PNG bytes of an entry. A protected one needs its PIN and throws `WrongPinError` for a
  * wrong one (PRD FR-08).

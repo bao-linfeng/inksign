@@ -23,7 +23,6 @@ import {
   readSignature,
   rememberLibraryKey,
   rememberSignatureKey,
-  renameSignature,
   requestPersistence,
   saveSignature,
   unlockLibraryKey,
@@ -353,15 +352,6 @@ describe('signature vault', () => {
     expect(await errorCode(saveSignature({ name: 'failed', image }))).toBe('failed')
     expect((await listSignatures()).map(entry => entry.name)).toEqual(['existing'])
     vi.restoreAllMocks()
-  })
-
-  it('renames, keeping the old name for a blank one', async () => {
-    const { id } = await saveSignature({ name: '全名', image })
-
-    expect((await renameSignature(id, ' 简签 ')).name).toBe('简签')
-    expect((await renameSignature(id, '   ')).name).toBe('简签')
-    expect((await listSignatures())[0]!.name).toBe('简签')
-    expect(await errorCode(renameSignature('gone', 'x'))).toBe('missing')
   })
 
   it('sets, changes and removes a PIN, checking the current one first (PRD FR-08)', async () => {

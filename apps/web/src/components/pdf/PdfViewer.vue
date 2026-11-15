@@ -190,7 +190,7 @@ onBeforeUnmount(() => {
         <div
           role="toolbar"
           aria-label="页面与缩放"
-          class="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-0.5 rounded-xl border bg-background/90 p-1 text-sm shadow-lg shadow-black/10 backdrop-blur-md max-md:rounded-2xl max-md:p-0.5"
+          class="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-0.5 rounded-xl border border-border/80 bg-background/95 p-1 text-sm shadow-[0_8px_28px_rgb(20_34_55/0.14)] backdrop-blur-md max-md:rounded-xl max-md:p-1"
         >
           <Button
             variant="ghost"

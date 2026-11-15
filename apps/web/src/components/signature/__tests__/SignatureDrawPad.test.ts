@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import type { PointGroup } from 'signature_pad'
+import { Select } from '@repo/ui/components/select'
 import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -17,11 +18,20 @@ const mock = vi.hoisted(() => ({
   disconnect: vi.fn(),
   clear: vi.fn(),
   fromData: vi.fn(),
+  instances: [] as { penColor: string, minWidth: number, maxWidth: number, dotSize: number }[],
 }))
 
 vi.mock('signature_pad', () => ({
   default: class {
     penColor = '#171717'
+    minWidth = 1.5
+    maxWidth = 1.5
+    dotSize = 1.5
+    constructor(_canvas: HTMLCanvasElement, options: Partial<PointGroup>) {
+      Object.assign(this, options)
+      mock.instances.push(this)
+    }
+
     toData() { return mock.strokes }
     fromData(strokes: PointGroup[]) {
       mock.fromData(strokes)
@@ -62,6 +72,12 @@ function draw() {
   strokeEvent('endStroke')
 }
 
+function mountPad() {
+  return mount(SignatureDrawPad, {
+    global: { stubs: { PopoverContent: { template: '<div><slot /></div>' } } },
+  })
+}
+
 describe('signatureDrawPad resizing', () => {
   enableAutoUnmount(afterEach)
 
@@ -69,6 +85,7 @@ describe('signatureDrawPad resizing', () => {
     vi.clearAllMocks()
     mock.strokes = []
     mock.events = {}
+    mock.instances = []
     mock.width = 760
     mock.height = 280
     vi.spyOn(HTMLCanvasElement.prototype, 'offsetWidth', 'get').mockImplementation(() => mock.width)
@@ -90,7 +107,7 @@ describe('signatureDrawPad resizing', () => {
   })
 
   it('fits landscape strokes into portrait without clipping or distorting, then exports', async () => {
-    const wrapper = mount(SignatureDrawPad)
+    const wrapper = mountPad()
     draw()
     mock.width = 300
     mock.height = 256
@@ -117,7 +134,7 @@ describe('signatureDrawPad resizing', () => {
   })
 
   it('ignores hidden tabs and preserves drawing and color through expansion', async () => {
-    const wrapper = mount(SignatureDrawPad)
+    const wrapper = mountPad()
     draw()
     const original = structuredClone(mock.strokes)
     mock.width = 0
@@ -137,7 +154,7 @@ describe('signatureDrawPad resizing', () => {
   })
 
   it('does not export blank or cleared drawings and releases resize listeners', async () => {
-    const wrapper = mount(SignatureDrawPad)
+    const wrapper = mountPad()
     expect(await wrapper.vm.toImage()).toBeNull()
     draw()
     await wrapper.vm.$nextTick()
@@ -150,7 +167,7 @@ describe('signatureDrawPad resizing', () => {
   })
 
   it('defers every resize until the active stroke ends and includes points added after resizing', () => {
-    const wrapper = mount(SignatureDrawPad)
+    const wrapper = mountPad()
     const canvas = wrapper.get('canvas').element
     draw()
     const width = canvas.width
@@ -180,7 +197,7 @@ describe('signatureDrawPad resizing', () => {
   })
 
   it('captures the initiating pointer and releases it when the stroke ends', () => {
-    const wrapper = mount(SignatureDrawPad)
+    const wrapper = mountPad()
     const canvas = wrapper.get('canvas').element
     const setPointerCapture = vi.fn()
     const releasePointerCapture = vi.fn()
@@ -194,7 +211,7 @@ describe('signatureDrawPad resizing', () => {
   })
 
   it('clears existing selection and prevents document selection only while drawing', () => {
-    const wrapper = mount(SignatureDrawPad)
+    const wrapper = mountPad()
     const removeAllRanges = vi.spyOn(window.getSelection()!, 'removeAllRanges')
     const select = () => {
       const event = new Event('selectstart', { bubbles: true, cancelable: true })
@@ -212,20 +229,22 @@ describe('signatureDrawPad resizing', () => {
   })
 
   it.each(['touchstart', 'touchmove', 'contextmenu', 'selectstart'])('prevents native %s behavior on the canvas while idle', (type) => {
-    const wrapper = mount(SignatureDrawPad)
+    const wrapper = mountPad()
     const event = new Event(type, { bubbles: true, cancelable: true })
     wrapper.get('canvas').element.dispatchEvent(event)
     expect(event.defaultPrevented).toBe(true)
   })
 
-  it('disables color, clear and expanded mode only during a stroke', async () => {
-    const wrapper = mount(SignatureDrawPad)
+  it('disables color, width, clear and expanded mode only during a stroke', async () => {
+    const wrapper = mountPad()
     draw()
     strokeEvent('beginStroke')
     await wrapper.vm.$nextTick()
     const controls = () => [
       wrapper.get('.signature-mode-button'),
       wrapper.get('[aria-label="蓝色"]'),
+      wrapper.get('[aria-label="笔迹颜色：黑色"]'),
+      wrapper.get('[aria-label="笔画粗细"]'),
       wrapper.findAll('button').find(button => button.text() === '清空')!,
     ]
     for (const control of controls())
@@ -237,7 +256,7 @@ describe('signatureDrawPad resizing', () => {
   })
 
   it('releases active capture, disconnects resizing and removes document selection blocking on unmount', () => {
-    const wrapper = mount(SignatureDrawPad)
+    const wrapper = mountPad()
     const canvas = wrapper.get('canvas').element
     const releasePointerCapture = vi.fn()
     Object.assign(canvas, { setPointerCapture: vi.fn(), hasPointerCapture: () => true, releasePointerCapture })
@@ -252,5 +271,41 @@ describe('signatureDrawPad resizing', () => {
     const selection = new Event('selectstart', { cancelable: true })
     document.dispatchEvent(selection)
     expect(selection.defaultPrevented).toBe(false)
+  })
+
+  it('updates existing strokes and the next stroke width without changing points or color', async () => {
+    const wrapper = mountPad()
+    expect(mock.instances[0]).toMatchObject({ minWidth: 1.5, maxWidth: 1.5, dotSize: 1.5 })
+    draw()
+    const original = structuredClone(mock.strokes[0]!)
+    wrapper.findComponent(Select).vm.$emit('update:modelValue', 5)
+    await wrapper.vm.$nextTick()
+    expect(mock.instances[0]).toMatchObject({ minWidth: 2.5, maxWidth: 2.5, dotSize: 2.5 })
+    expect(mock.strokes[0]).toMatchObject({ minWidth: 2.5, maxWidth: 2.5, dotSize: 2.5, points: original.points, penColor: original.penColor })
+    await wrapper.setProps({ expanded: true })
+    await wrapper.setProps({ expanded: false })
+    expect(wrapper.findComponent(Select).props('modelValue')).toBe(5)
+    wrapper.findComponent(Select).vm.$emit('update:modelValue', 2)
+    await wrapper.vm.$nextTick()
+    expect(mock.strokes[0]).toMatchObject({ minWidth: 1, maxWidth: 1, dotSize: 1, points: original.points })
+  })
+
+  it('keeps resized widths proportional when changing thickness and applies a color family to all strokes', async () => {
+    const wrapper = mountPad()
+    draw()
+    mock.width = 300
+    mock.height = 128
+    mock.resize()
+    const fitted = structuredClone(mock.strokes[0]!)
+    wrapper.findComponent(Select).vm.$emit('update:modelValue', 5)
+    await wrapper.vm.$nextTick()
+    expect(mock.strokes[0]!.maxWidth).toBeCloseTo(fitted.maxWidth * 5 / 3)
+    await wrapper.get('[aria-label="酒红"]').trigger('click')
+    expect(mock.instances[0]!.penColor).toBe('#701a2c')
+    expect(mock.strokes[0]).toMatchObject({ penColor: '#701a2c', points: fitted.points })
+    expect(await wrapper.vm.toImage()).not.toBeNull()
+    await wrapper.findAll('button').find(button => button.text() === '清空')!.trigger('click')
+    expect(mock.instances[0]).toMatchObject({ penColor: '#701a2c', minWidth: 2.5 })
+    expect(await wrapper.vm.toImage()).toBeNull()
   })
 })

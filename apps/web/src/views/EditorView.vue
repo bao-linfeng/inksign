@@ -68,9 +68,8 @@ function createSignature() {
 }
 
 const armed = computed(() => signing.armedSourceId !== null)
-const armedNoun = computed(() => (signing.armedSourceId && signing.sourceOf(signing.armedSourceId)?.kind === 'date' ? '日期' : '签名'))
 
-function onCreate(kind: 'draw' | 'image' | 'date', image: Parameters<typeof signing.addSource>[1], libraryId?: string) {
+function onCreate(kind: Parameters<typeof signing.addSource>[0], image: Parameters<typeof signing.addSource>[1], libraryId?: string) {
   signing.arm((libraryId ? signing.addFromLibrary(libraryId, image) : signing.addSource(kind, image)).id)
 }
 
@@ -119,11 +118,11 @@ async function runExport() {
 
 <template>
   <div class="flex h-svh min-w-0 flex-col overflow-hidden">
-    <header class="flex min-h-14 shrink-0 items-center gap-2 border-b bg-background px-3 sm:gap-3 sm:px-4">
+    <header class="flex min-h-[4.25rem] shrink-0 items-center gap-2 border-b border-border/80 bg-background px-3 shadow-[0_1px_0_rgb(255_255_255/0.8)] sm:gap-3 sm:px-4">
       <AppLogo />
       <span class="h-6 w-px shrink-0 bg-border max-sm:hidden" aria-hidden="true" />
       <div class="flex min-w-0 flex-1 items-center gap-2.5">
-        <span class="grid size-8 shrink-0 place-items-center rounded-md bg-accent text-accent-foreground max-sm:hidden">
+        <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-accent text-accent-foreground shadow-sm max-sm:hidden">
           <FileText class="size-4" aria-hidden="true" />
         </span>
         <div class="min-w-0 flex-1 leading-tight">
@@ -140,7 +139,7 @@ async function runExport() {
         <FolderOpen v-else aria-hidden="true" />
         <span class="max-sm:sr-only">重新打开</span>
       </PdfFileButton>
-      <Button size="sm" class="shrink-0 max-md:min-h-11 max-md:min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11" :disabled="!signing.placements.length" :title="signing.placements.length ? undefined : '请先放置签名'" @click="startExport">
+      <Button size="sm" class="shrink-0 shadow-sm max-md:min-h-11 max-md:min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11" :disabled="!signing.placements.length" :title="signing.placements.length ? undefined : '请先放置签名'" @click="startExport">
         <Download aria-hidden="true" />
         <span class="max-sm:sr-only">导出 PDF</span>
       </Button>
@@ -185,7 +184,7 @@ async function runExport() {
       <div v-if="armed" class="pointer-events-none absolute inset-x-0 top-3 z-30 flex justify-center px-3" role="status">
         <div class="pointer-events-auto flex items-center gap-2 rounded-full bg-foreground py-1.5 pr-1.5 pl-4 text-sm text-background shadow-lg">
           <MousePointerClick class="size-4" aria-hidden="true" />
-          点击页面放置{{ armedNoun }}
+          点击页面放置签名
           <Button variant="ghost" size="sm" class="h-auto rounded-full px-2.5 py-0.5 text-xs text-background/80 hover:bg-background/15 hover:text-background focus-visible:ring-background" @click="signing.arm(null)">
             取消 <kbd class="ml-0.5 font-sans opacity-70 max-sm:hidden">Esc</kbd>
           </Button>
@@ -193,14 +192,14 @@ async function runExport() {
       </div>
     </div>
 
-    <nav aria-label="签名操作" class="flex shrink-0 gap-2 border-t bg-background px-3 pt-2 pb-[max(0.625rem,env(safe-area-inset-bottom))] md:hidden">
-      <Button class="min-h-11 flex-1" @click="createSignature">
+    <nav aria-label="签名操作" class="flex shrink-0 gap-2 border-t border-border/80 bg-background/95 px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgb(20_34_55/0.06)] backdrop-blur md:hidden">
+      <Button class="min-h-12 flex-1 rounded-lg shadow-sm" @click="createSignature">
         <Plus aria-hidden="true" />
         添加签名
       </Button>
-      <Button variant="outline" class="min-h-11 flex-1" aria-controls="signature-tools" :aria-expanded="toolsOpen" @click="toolsOpen = !toolsOpen">
+      <Button variant="outline" class="min-h-12 flex-1 rounded-lg" aria-controls="signature-tools" :aria-expanded="toolsOpen" @click="toolsOpen = !toolsOpen">
         <SlidersHorizontal aria-hidden="true" />
-        {{ toolsOpen ? '收起工具' : signing.selected ? '编辑选中项' : '签名与日期' }}
+        {{ toolsOpen ? '收起工具' : signing.selected ? '编辑选中项' : '签名工具' }}
       </Button>
     </nav>
 

@@ -4,16 +4,9 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { renderDateImage } from '@/services/date-renderer'
 import { useSigningStore } from '@/stores/signing'
 
 import SignaturePanel from '../SignaturePanel.vue'
-
-// happy-dom has no canvas text rendering
-vi.mock('@/services/date-renderer', async importOriginal => ({
-  ...await importOriginal<typeof import('@/services/date-renderer')>(),
-  renderDateImage: vi.fn(async () => ({ pngBytes: new Uint8Array([7]), width: 600, height: 100 })),
-}))
 
 const a4: PreviewPage = { geometry: { view: [0, 0, 595, 842], rotation: 0 }, width: 595, height: 842 }
 const pages = [a4, a4, a4, a4]
@@ -88,32 +81,5 @@ describe('signaturePanel', () => {
     button('应用')!.click()
     await flushPromises()
     expect(signing.placements.map(p => p.pageIndex)).toEqual([0, 1, 3])
-  })
-
-  it('adds a date under the selected signature, asking for it the first time (PRD FR-09)', async () => {
-    const { placement } = await mountWithSelection()
-
-    button('在下方添加日期')!.click()
-    await flushPromises()
-    button('添加到签名下方')!.click()
-    await flushPromises()
-
-    expect(renderDateImage).toHaveBeenCalledWith(expect.objectContaining({ format: 'zh', color: '#1a1a1a' }))
-    const date = signing.placements.at(-1)!
-    expect(signing.sourceOf(date.sourceId)?.kind).toBe('date')
-    expect(date.pageIndex).toBe(0)
-    // 18 points high, 6:1, centred 4 points under the signature
-    expect(date.yRatio * 842).toBeCloseTo(254)
-    expect(date.heightRatio * 842).toBeCloseTo(18)
-    expect((date.xRatio + date.widthRatio / 2) * 595).toBeCloseTo(175)
-    expect(signing.selectedId).toBe(date.id)
-
-    // The next one reuses that date without asking
-    signing.select(placement.id)
-    await flushPromises()
-    button('在下方添加日期')!.click()
-    await flushPromises()
-    expect(signing.placements.filter(p => p.sourceId === date.sourceId)).toHaveLength(2)
-    expect(renderDateImage).toHaveBeenCalledOnce()
   })
 })

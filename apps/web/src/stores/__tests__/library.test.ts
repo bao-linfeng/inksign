@@ -342,13 +342,10 @@ describe('library store', () => {
     expect(await listSignatures()).toHaveLength(2)
   })
 
-  it('renames, deletes and clears, freeing the previews', async () => {
+  it('deletes and clears, freeing the previews', async () => {
     const library = useLibraryStore()
     const a = await library.save('a', image)
     const b = await library.save('b', image)
-
-    await library.rename(a.id, '全名')
-    expect(library.entries.map(e => e.name)).toEqual(['全名', 'b'])
 
     const urlOfB = library.previews.get(b.id)
     await library.remove(b.id)

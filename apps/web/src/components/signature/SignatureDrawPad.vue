@@ -1,29 +1,57 @@
 <script setup lang="ts">
-import type { SignatureImage } from '@/services/signature-image'
+import type { SignatureImage, SignatureStyle } from '@/services/signature-image'
 import { Check, Eraser, Maximize2, Smartphone } from '@lucide/vue'
 import { Button } from '@repo/ui/components/button'
-import { RadioGroup, RadioGroupItem } from '@repo/ui/components/radio-group'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@repo/ui/components/select'
+
 import SignaturePad from 'signature_pad'
 import { onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
+import { canvasToPng, cloneDrawnStrokes, INK_COLORS as COLORS, stylizeSignature, trimCanvas } from '@/services/signature-image'
 
-import { canvasToPng, INK_COLORS as COLORS, trimCanvas } from '@/services/signature-image'
+import SignatureColorPicker from './SignatureColorPicker.vue'
 
 const emit = defineEmits<{ change: [empty: boolean] }>()
 const expanded = defineModel<boolean>('expanded', { default: false })
 
 /** CSS pixels kept around the strokes when trimming (PRD FR-03: 8–16 px) */
 const TRIM_PADDING = 12
+const COLOR_FAMILIES = [
+  { name: '墨色', colors: [COLORS[0], { name: '石墨', value: '#374151' }, { name: '墨灰', value: '#52525b' }] },
+  { name: '蓝色', colors: [{ name: '藏蓝', value: '#172554' }, COLORS[1], { name: '靛蓝', value: '#3155a4' }] },
+  { name: '红色', colors: [{ name: '酒红', value: '#701a2c' }, { name: '朱红', value: '#a32929' }, { name: '赭红', value: '#9a452f' }] },
+]
+const PEN_WIDTHS = [
+  { name: '细', value: 2 },
+  { name: '标准', value: 3 },
+  { name: '粗', value: 5 },
+]
 
 const canvas = useTemplateRef('canvas')
 const color = ref<string>(COLORS[0].value)
+const penWidth = ref(3)
 const empty = ref(true)
 const drawing = ref(false)
+const style = ref<SignatureStyle>('original')
+const previewUrl = ref<string | null>(null)
+const STYLE_OPTIONS: Array<{ value: SignatureStyle, name: string, description: string }> = [
+  { value: 'original', name: '原笔迹', description: '保留原始手写' },
+  { value: 'natural', name: '自然', description: '平滑但保留结构' },
+  { value: 'business', name: '商务', description: '均匀、紧凑、利落' },
+  { value: 'fluid', name: '流畅', description: '舒展起收笔' },
+  { value: 'artistic', name: '艺术', description: '强调首尾与笔势' },
+]
 
 let pad: SignaturePad | undefined
 let resizeObserver: ResizeObserver | undefined
 let capturedPointer: number | undefined
 /** Backing-store scale: at least 2× so the signature stays sharp when zoomed in the PDF */
 let ratio = 2
+let renderRevision = 0
+let rawStrokes: ReturnType<typeof cloneDrawnStrokes> = []
+let displayScale = 1
+let displayDx = 0
+let displayDy = 0
+let renderedStyle: SignatureStyle = 'original'
 
 /** Matches the backing store to the displayed size, keeping what was drawn. */
 function fitCanvas() {
@@ -35,7 +63,7 @@ function fitCanvas() {
   const height = Math.round(el.offsetHeight * ratio)
   if (el.width === width && el.height === height)
     return
-  let strokes = pad.toData()
+  let strokes = cloneDrawnStrokes(pad.toData())
   const points = strokes.flatMap(group => group.points)
   if (points.length) {
     const { minX, maxX, minY, maxY } = points.reduce((bounds, point) => ({
@@ -55,12 +83,23 @@ function fitCanvas() {
       dotSize: group.dotSize * scale,
       points: group.points.map(point => ({ ...point, x: point.x * scale + dx, y: point.y * scale + dy })),
     }))
+    displayScale = scale
+    displayDx = dx
+    displayDy = dy
+  }
+  else {
+    displayScale = 1
+    displayDx = 0
+    displayDy = 0
   }
   el.width = width
   el.height = height
   el.getContext('2d')!.scale(ratio, ratio)
   pad.clear()
   pad.fromData(strokes)
+  renderedStyle = 'original'
+  if (style.value !== 'original' && strokes.length)
+    void updatePreview()
 }
 
 function preventSelection(event: Event) {
@@ -85,9 +124,62 @@ function releasePointer() {
 }
 
 function clear() {
+  renderRevision++
+  rawStrokes = []
+  renderedStyle = 'original'
   pad?.clear()
+  void updatePreview()
   empty.value = true
   emit('change', true)
+}
+
+async function updatePreview() {
+  if (!pad || pad.isEmpty() || !canvas.value) {
+    renderRevision++
+    if (previewUrl.value)
+      URL.revokeObjectURL(previewUrl.value)
+    previewUrl.value = null
+    return
+  }
+  const strokes = cloneDrawnStrokes(pad.toData())
+  if (style.value === 'original') {
+    if (renderedStyle !== 'original') {
+      pad.clear()
+      pad.fromData(strokes)
+    }
+    renderedStyle = 'original'
+    if (previewUrl.value)
+      URL.revokeObjectURL(previewUrl.value)
+    previewUrl.value = null
+    return
+  }
+  const revision = ++renderRevision
+  const source = stylizeSignature(canvas.value, style.value, strokes)
+  if (source !== canvas.value) {
+    const context = canvas.value.getContext('2d')
+    if (context?.setTransform && context.clearRect && context.drawImage) {
+      context.save?.()
+      context.setTransform(1, 0, 0, 1, 0, 0)
+      context.clearRect(0, 0, canvas.value.width, canvas.value.height)
+      context.drawImage(source, 0, 0)
+      context.restore?.()
+    }
+  }
+  renderedStyle = style.value
+  const blob = await new Promise<Blob | null>(resolve => source.toBlob(resolve, 'image/png'))
+  if (!blob || revision !== renderRevision || pad.isEmpty())
+    return
+  const nextUrl = URL.createObjectURL(blob)
+  if (previewUrl.value)
+    URL.revokeObjectURL(previewUrl.value)
+  previewUrl.value = nextUrl
+}
+
+function selectStyle(value: SignatureStyle) {
+  if (drawing.value || style.value === value)
+    return
+  style.value = value
+  void updatePreview()
 }
 
 watch(color, (value) => {
@@ -95,16 +187,56 @@ watch(color, (value) => {
     return
   pad.penColor = value
   // Recolour what is already drawn, so one signature has one colour
+  rawStrokes = rawStrokes.map(group => ({ ...group, penColor: value }))
   pad.fromData(pad.toData().map(group => ({ ...group, penColor: value })))
+  void updatePreview()
+})
+
+watch(penWidth, (value, previous) => {
+  if (!pad)
+    return
+  const radius = value / 2
+  pad.minWidth = radius
+  pad.maxWidth = radius
+  pad.dotSize = radius
+  const scale = value / previous
+  rawStrokes = rawStrokes.map(group => ({
+    ...group,
+    minWidth: group.minWidth * scale,
+    maxWidth: group.maxWidth * scale,
+    dotSize: group.dotSize * scale,
+  }))
+  pad.fromData(pad.toData().map(group => ({
+    ...group,
+    minWidth: group.minWidth * scale,
+    maxWidth: group.maxWidth * scale,
+    dotSize: group.dotSize * scale,
+  })))
+  void updatePreview()
 })
 
 onMounted(() => {
-  pad = new SignaturePad(canvas.value!, { penColor: color.value, minWidth: 1.5, maxWidth: 1.5, dotSize: 1.5, velocityFilterWeight: 0.6, throttle: 0, minDistance: 1 })
+  const radius = penWidth.value / 2
+  pad = new SignaturePad(canvas.value!, { penColor: color.value, minWidth: radius, maxWidth: radius, dotSize: radius, velocityFilterWeight: 0.6, throttle: 0, minDistance: 1 })
   pad.addEventListener('beginStroke', beginStroke)
   pad.addEventListener('endStroke', () => {
     drawing.value = false
     releasePointer()
+    const current = cloneDrawnStrokes(pad!.toData())
+    if (!rawStrokes.length) {
+      rawStrokes = current
+    }
+    else {
+      rawStrokes = current.map(group => ({
+        ...group,
+        minWidth: group.minWidth / displayScale,
+        maxWidth: group.maxWidth / displayScale,
+        dotSize: group.dotSize / displayScale,
+        points: group.points.map(point => ({ ...point, x: (point.x - displayDx) / displayScale, y: (point.y - displayDy) / displayScale })),
+      }))
+    }
     fitCanvas()
+    void updatePreview()
     empty.value = pad!.isEmpty()
     emit('change', empty.value)
   })
@@ -120,13 +252,16 @@ onBeforeUnmount(() => {
   document.removeEventListener('selectstart', preventSelection, true)
   releasePointer()
   pad?.off()
+  if (previewUrl.value)
+    URL.revokeObjectURL(previewUrl.value)
 })
 
 /** The drawing as a trimmed transparent PNG, or `null` when nothing was drawn. */
 async function toImage(): Promise<SignatureImage | null> {
   if (!pad || pad.isEmpty() || !canvas.value)
     return null
-  const trimmed = trimCanvas(canvas.value, Math.round(TRIM_PADDING * ratio))
+  const stylized = stylizeSignature(canvas.value, style.value, cloneDrawnStrokes(pad.toData()))
+  const trimmed = trimCanvas(stylized, Math.round(TRIM_PADDING * ratio))
   if (!trimmed)
     return null
   return { pngBytes: await canvasToPng(trimmed), width: trimmed.width, height: trimmed.height }
@@ -160,7 +295,7 @@ defineExpose({ toImage })
       <canvas
         ref="canvas"
         class="block w-full touch-none select-none"
-        :class="expanded ? 'absolute inset-0 h-full' : 'h-64 sm:h-60'"
+        :class="expanded ? 'absolute inset-0 h-full' : 'h-[clamp(8rem,calc(100svh-30rem),16rem)] sm:h-60'"
         aria-label="手写签名区域"
         @touchstart.prevent
         @touchmove.prevent
@@ -174,23 +309,51 @@ defineExpose({ toImage })
       </p>
     </div>
 
-    <div class="flex shrink-0 items-center justify-between">
-      <RadioGroup v-model="color" class="flex items-center gap-2" aria-label="笔迹颜色" :disabled="drawing">
-        <RadioGroupItem
-          v-for="option in COLORS"
-          :key="option.value"
-          :value="option.value"
-          :aria-label="option.name"
-          :title="option.name"
-          class="size-11 rounded-full ring-offset-2 ring-offset-background outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          :class="color === option.value && 'ring-2 ring-primary'"
-          :style="{ backgroundColor: option.value }"
-        />
-      </RadioGroup>
-      <Button class="h-11" variant="ghost" size="sm" :disabled="empty || drawing" @click="clear">
+    <div class="flex shrink-0 flex-wrap items-center gap-2 px-0.5 py-1">
+      <SignatureColorPicker v-model="color" :families="COLOR_FAMILIES" :disabled="drawing" />
+      <Select v-model="penWidth" :disabled="drawing">
+        <SelectTrigger aria-label="笔画粗细" class="min-w-0 px-2 data-[size=default]:h-11">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem v-for="option in PEN_WIDTHS" :key="option.value" :value="option.value" class="min-h-11">
+            {{ option.name }} · {{ option.value }}px
+          </SelectItem>
+        </SelectContent>
+      </Select>
+      <Button class="ml-auto h-11 px-2" variant="ghost" size="sm" :disabled="empty || drawing" @click="clear">
         <Eraser aria-hidden="true" />
         清空
       </Button>
+    </div>
+    <div v-if="!empty" class="signature-style-panel rounded-lg border border-border/70 bg-muted/30 p-3">
+      <div class="mb-2 flex items-center justify-between gap-3">
+        <div>
+          <p class="text-sm font-medium">
+            笔迹美化
+          </p>
+          <p class="text-xs text-muted-foreground">
+            仅在本机处理，不改变你的笔画结构
+          </p>
+        </div>
+        <img v-if="previewUrl" :src="previewUrl" alt="签名美化预览" class="h-9 max-w-32 object-contain">
+      </div>
+      <div class="grid grid-cols-2 gap-1.5 sm:grid-cols-5" role="radiogroup" aria-label="签名风格">
+        <button
+          v-for="option in STYLE_OPTIONS"
+          :key="option.value"
+          type="button"
+          class="signature-style-option rounded-md border px-2 py-1.5 text-left transition-colors"
+          :class="style === option.value ? 'border-primary bg-background shadow-sm' : 'border-transparent hover:bg-background/70'"
+          role="radio"
+          :aria-checked="style === option.value"
+          :disabled="drawing"
+          @click="selectStyle(option.value)"
+        >
+          <span class="block text-xs font-medium">{{ option.name }}</span>
+          <span class="block truncate text-[10px] text-muted-foreground">{{ option.description }}</span>
+        </button>
+      </div>
     </div>
   </div>
 </template>
@@ -205,6 +368,11 @@ defineExpose({ toImage })
 .signature-mode-button {
   height: 2rem;
   font-size: 0.875rem;
+}
+
+.signature-style-option:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
 }
 
 @media (pointer: coarse) {

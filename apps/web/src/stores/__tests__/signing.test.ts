@@ -51,6 +51,37 @@ describe('signing store', () => {
     expect(signing.hasUnexported).toBe(true)
   })
 
+  it('places text signatures from their generated PNG and retains their source across independent placements', async () => {
+    const signing = useSigningStore()
+    const source = signing.addSource('text', image)
+    expect(source).toMatchObject({ kind: 'text', naturalWidth: image.width, naturalHeight: image.height })
+    expect(source.pngBytes).toBe(image.pngBytes)
+    expect(source.libraryId).toBeUndefined()
+    const preview = vi.mocked(URL.createObjectURL).mock.calls.at(-1)![0] as Blob
+    expect(preview.type).toBe('image/png')
+    expect(new Uint8Array(await preview.arrayBuffer())).toEqual(image.pngBytes)
+
+    signing.arm(source.id)
+    const first = signing.place(0, rect)!
+    signing.arm(source.id)
+    const second = signing.place(2, { ...rect, xRatio: 0.5 })!
+    signing.update(first.id, { ...rect, yRatio: 0.4 })
+
+    expect(signing.sources).toHaveLength(1)
+    expect(signing.sourceOf(second.sourceId)!.pngBytes).toBe(image.pngBytes)
+    expect(signing.placements).toEqual([
+      { ...first, yRatio: 0.4 },
+      { ...second },
+    ])
+    expect(signing.selectedId).toBe(second.id)
+    expect(signing.armedSourceId).toBeNull()
+    expect(signing.hasUnexported).toBe(true)
+    signing.reset()
+    expect(signing.sources).toEqual([])
+    expect(signing.placements).toEqual([])
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith(source.previewUrl)
+  })
+
   it('moves and deletes instances independently (PRD §10 case 7)', () => {
     const signing = useSigningStore()
     const source = signing.addSource('draw', image)
@@ -118,32 +149,9 @@ describe('signing store', () => {
     expect(URL.revokeObjectURL).toHaveBeenCalledWith(source.previewUrl)
   })
 
-  it('updates every placement of a date when its image changes (PRD FR-09)', () => {
-    const signing = useSigningStore()
-    const date = { value: '2026-11-12', format: 'dash' as const, color: '#1a1a1a' }
-    const source = signing.addSource('date', { pngBytes: new Uint8Array([1]), width: 600, height: 100 }, date)
-    // 108 × 18 points centred at x = 175
-    const placed = { xRatio: 121 / 595, yRatio: 0.5, widthRatio: 108 / 595, heightRatio: 18 / 842 }
-    signing.placeSource(source.id, 0, placed)
-    signing.markExported()
-
-    const zh = { ...date, format: 'zh' as const }
-    signing.replaceImage(source.id, { pngBytes: new Uint8Array([2]), width: 800, height: 100 }, [a4], zh)
-
-    const updated = signing.sourceOf(source.id)!
-    expect(updated).toMatchObject({ pngBytes: new Uint8Array([2]), naturalWidth: 800, date: zh })
-    expect(updated.previewUrl).not.toBe(source.previewUrl)
-    expect(URL.revokeObjectURL).toHaveBeenCalledWith(source.previewUrl)
-    const [placement] = signing.placements
-    expect(placement!.widthRatio * 595).toBeCloseTo(144)
-    expect((placement!.xRatio + placement!.widthRatio / 2) * 595).toBeCloseTo(175)
-    expect(placement!.heightRatio).toBeCloseTo(placed.heightRatio)
-    expect(signing.hasUnexported).toBe(true)
-  })
-
   it('places a given signature without arming it', () => {
     const signing = useSigningStore()
-    const source = signing.addSource('date', image)
+    const source = signing.addSource('draw', image)
 
     const placement = signing.placeSource(source.id, 1, rect)!
 

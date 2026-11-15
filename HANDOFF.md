@@ -1,7 +1,7 @@
 # HANDOFF
 
-> Updated: 2026-11-13
-> Task: M3 已提交；继续 M4，补齐移动端签名与日期工具入口。
+> Updated: 2026-11-15
+> Task: 移除签署日期及创建流程旧操作，完成新版签名创建与签名库流程收尾。
 
 ## 1. Goal
 
@@ -10,12 +10,12 @@
 ## 2. Completed
 
 - M3 已提交并推送至 `origin/main`：`ed4c612`（本设备签名库与可选 PIN 加密）。
-- 本轮 M4：移动端新增底部添加/工具入口，展开同一签名面板，日期和批量操作不再因隐藏侧栏而不可达；选用待放置素材时自动收起工具区。
-- 本轮 M4：触屏工具面板按钮至少 44 px，素材修改/移除操作不依赖 hover；新增移动工具展开与日期创建的组件测试。
+- 本轮 M4：移动端新增底部添加/工具入口，展开同一签名面板，批量操作不再因隐藏侧栏而不可达；选用待放置签名时自动收起工具区。
+- 本轮 M4：触屏工具面板按钮至少 44 px，素材修改/移除操作不依赖 hover；新增移动工具展开组件测试。
 - 接续原有未提交的 IndexedDB、Web Crypto、library store 和测试实现，完成首页与编辑器界面接入。
 - 首页“我的签名（N）”支持不打开 PDF 创建与管理签名；编辑器添加签名默认显示非空签名库。
-- 默认不勾选保存；首次保存需确认存储风险及合同场景说明。支持名称、可选 PIN、PNG 备份、失败提示。
-- 支持重命名、删除、清空、PIN 设置/修改/移除、解锁和锁定。
+- 默认不勾选保存；首次保存需确认存储风险及合同场景说明。签名库支持系统生成名称、可选 PIN、PNG 备份、失败提示。
+- 支持下载 PNG、删除、清空、PIN 设置/修改/移除、解锁和锁定。
 - 锁定清除加密签名的库预览及编辑器副本和放置；删除/清空同样清除相关会话副本。操作前提示影响，PRD 已同步。
 - 修复移除 PIN 后残留解锁状态、异步 IDB 写入失败的事务 Promise 拒绝处理。
 - 新增界面流程、锁定与会话副本、异步事务失败及下载文件名测试；PRD M3 标记完成。
@@ -29,7 +29,7 @@
 - `apps/web/src/stores/library.ts` — 库状态、解锁内存及会话清理。
 - `apps/web/src/components/library/LibraryList.vue` — 库列表与管理。
 - `apps/web/src/components/library/PinDialog.vue` — PIN 操作。
-- `apps/web/src/components/signature/SignatureDialog.vue` — 三标签创建/选用与保存确认。
+- `apps/web/src/components/signature/SignatureDialog.vue` — 签名创建/选用与保存确认。
 - `apps/web/src/views/HomeView.vue`、`EditorView.vue` — 入口与放置接入。
 - `apps/web/src/components/signature/__tests__/SignatureDialog.test.ts` — 关键界面流程。
 - `docs/InkSign_PRD_v1.3.md` — FR-08 行为和 M3 清单。

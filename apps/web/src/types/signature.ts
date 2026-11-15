@@ -1,5 +1,3 @@
-import type { DateField } from '@/services/date-renderer'
-
 /** Position and size of a placed item, as ratios of the visible page (top-left origin, PRD §6). */
 export interface PlacementRect {
   xRatio: number
@@ -18,18 +16,16 @@ export interface Placement extends PlacementRect {
   groupId?: string
 }
 
-/** A signature usable in this session: drawn, uploaded or taken from the library (PRD §6). */
+/** A signature usable in this session: drawn, typed, uploaded or taken from the library (PRD §6). */
 export interface SignatureSource {
   id: string
-  kind: 'draw' | 'image' | 'date'
+  kind: 'draw' | 'text' | 'image'
   /** Kept in memory only and embedded as is on export */
   pngBytes: Uint8Array
   /** Object URL of `pngBytes`; revoked when the source is removed */
   previewUrl: string
   naturalWidth: number
   naturalHeight: number
-  /** For `kind: 'date'`: what the image shows; editing it re-renders the image (FR-09) */
-  date?: DateField
   /** `StoredSignature.id` when the signature comes from the library (FR-08) */
   libraryId?: string
 }

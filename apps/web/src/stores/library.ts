@@ -20,7 +20,6 @@ import {
   readSignature,
   rememberLibraryKey,
   rememberSignatureKey,
-  renameSignature,
   requestPersistence,
   saveSignature,
   unlockLibraryKey,
@@ -126,10 +125,6 @@ export const useLibraryStore = defineStore('library', () => {
     refreshPreviews()
   }
 
-  function replaceEntry(entry: StoredSignature) {
-    setEntries(entries.value.map(e => (e.id === entry.id ? entry : e)))
-  }
-
   function remember(id: string, bytes: Uint8Array) {
     unlocked.value = new Map(unlocked.value).set(id, bytes)
   }
@@ -187,10 +182,6 @@ export const useLibraryStore = defineStore('library', () => {
       if (source.libraryId && ids.includes(source.libraryId))
         signing.removeSource(source.id)
     }
-  }
-
-  async function rename(id: string, name: string) {
-    replaceEntry(await renameSignature(id, name))
   }
 
   async function restoreLibrary(key: CryptoKey) {
@@ -266,7 +257,6 @@ export const useLibraryStore = defineStore('library', () => {
     save,
     unlock,
     lock,
-    rename,
     unlockVault,
     preferences,
     setPin,

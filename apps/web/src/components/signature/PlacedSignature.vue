@@ -10,7 +10,7 @@ import { moveBy, resizeFromCorner } from '@/services/placement'
 const props = defineProps<{
   placement: Placement
   imageUrl: string
-  /** What it is for screen readers: 签名 or 日期 */
+  /** What it is for screen readers. */
   label?: string
   /** Visible page size, to keep the aspect ratio and to step in page units */
   page: PageSize

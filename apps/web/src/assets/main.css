@@ -9,20 +9,20 @@
   --card-foreground: oklch(0.2 0.02 255);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.2 0.02 255);
-  --primary: oklch(0.36 0.08 255);
+  --primary: oklch(0.34 0.075 255);
   --primary-foreground: oklch(0.98 0.004 85);
-  --secondary: oklch(0.95 0.008 85);
+  --secondary: oklch(0.955 0.009 85);
   --secondary-foreground: oklch(0.25 0.02 255);
   --muted: oklch(0.95 0.008 85);
   --muted-foreground: oklch(0.5 0.02 255);
-  --accent: oklch(0.94 0.012 255);
+  --accent: oklch(0.93 0.018 255);
   --accent-foreground: oklch(0.25 0.04 255);
   --destructive: oklch(0.58 0.22 27);
   --destructive-foreground: oklch(0.98 0 0);
-  --border: oklch(0.9 0.01 85);
+  --border: oklch(0.875 0.012 85);
   --input: oklch(0.9 0.01 85);
   --ring: oklch(0.5 0.1 255);
-  --radius: 0.5rem;
+  --radius: 0.625rem;
   --sidebar: oklch(0.975 0.005 85);
   --sidebar-foreground: oklch(0.2 0.02 255);
   --sidebar-primary: oklch(0.36 0.08 255);
@@ -51,6 +51,15 @@
     overscroll-behavior-x: none;
   }
 
+  ::selection {
+    background: oklch(0.34 0.075 255 / 0.18);
+  }
+
+  * {
+    scrollbar-color: oklch(0.55 0.02 255 / 0.55) transparent;
+    scrollbar-width: thin;
+  }
+
   @media (max-width: 767px) {
     body {
       -webkit-tap-highlight-color: transparent;
@@ -67,5 +76,10 @@
   button:not(:disabled),
   [role='button']:not(:disabled) {
     cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
   }
 }

@@ -20,8 +20,6 @@ const props = defineProps<{
   pageCount: number
   /** Zero-based pages that already show this signature; they are skipped */
   existingPages: readonly number[]
-  /** What is copied: 签名 or 日期 */
-  noun?: string
 }>()
 
 const emit = defineEmits<{ confirm: [pageIndexes: number[]] }>()
@@ -52,12 +50,11 @@ const newPages = computed(() => {
   return (pages.value ?? []).filter(page => !existing.has(page))
 })
 const summary = computed(() => {
-  const noun = props.noun ?? '签名'
   const chosen = pages.value?.length ?? 0
   const skipped = chosen - newPages.value.length
   if (newPages.value.length)
-    return `将在 ${newPages.value.length} 页添加${noun}${skipped ? `，已有此${noun}的 ${skipped} 页跳过` : ''}。`
-  return chosen ? `所选页面都已有此${noun}。` : ''
+    return `将在 ${newPages.value.length} 页添加签名${skipped ? `，已有此签名的 ${skipped} 页跳过` : ''}。`
+  return chosen ? '所选页面都已有此签名。' : ''
 })
 
 function confirm() {
@@ -74,7 +71,7 @@ function confirm() {
       <DialogHeader>
         <DialogTitle>应用到多页</DialogTitle>
         <DialogDescription>
-          在所选页面的相同位置添加这个{{ noun ?? '签名' }}：与最近的页面角保持相同边距和大小，页面尺寸不同也一致。
+          在所选页面的相同位置添加这个签名：与最近的页面角保持相同边距和大小，页面尺寸不同也一致。
         </DialogDescription>
       </DialogHeader>
 

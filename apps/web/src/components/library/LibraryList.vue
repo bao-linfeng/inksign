@@ -1,16 +1,14 @@
 <script setup lang="ts">
 import type { StoredSignature } from '@/types/signature'
-import { CircleAlert, Download, LockKeyhole, Plus, UnlockKeyhole } from '@lucide/vue'
+import { CircleAlert, Download, LockKeyhole, Plus, Trash2, UnlockKeyhole } from '@lucide/vue'
 import { Alert, AlertDescription } from '@repo/ui/components/alert'
 import { Button } from '@repo/ui/components/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@repo/ui/components/dialog'
-import { Input } from '@repo/ui/components/input'
-import { Label } from '@repo/ui/components/label'
 import { Spinner } from '@repo/ui/components/spinner'
 import { ref, watch } from 'vue'
 
 import { downloadBytes, signaturePngName } from '@/services/download'
-import { SIGNATURE_NAME_MAX_LENGTH, vaultErrorMessage } from '@/services/signature-vault'
+import { vaultErrorMessage } from '@/services/signature-vault'
 import { useLibraryStore } from '@/stores/library'
 
 import PinDialog from './PinDialog.vue'
@@ -23,8 +21,7 @@ const busy = ref(false)
 const target = ref<StoredSignature | null>(null)
 const pinOpen = ref(false)
 const afterUnlock = ref<'select' | 'download' | null>(null)
-const action = ref<'rename' | 'delete' | null>(null)
-const name = ref('')
+const action = ref<'delete' | null>(null)
 
 watch(pinOpen, (open) => {
   if (!open) {
@@ -66,11 +63,10 @@ function onUnlocked(id: string) {
   afterUnlock.value = null
 }
 
-function ask(next: typeof action.value, entry: StoredSignature | null = null) {
+function ask(entry: StoredSignature) {
   target.value = entry
-  name.value = entry?.name ?? ''
   error.value = null
-  action.value = next
+  action.value = 'delete'
 }
 
 async function confirm() {
@@ -79,9 +75,7 @@ async function confirm() {
   busy.value = true
   error.value = null
   try {
-    if (action.value === 'rename' && target.value)
-      await library.rename(target.value.id, name.value)
-    else if (action.value === 'delete' && target.value)
+    if (target.value)
       await library.remove(target.value.id)
     action.value = null
     target.value = null
@@ -123,38 +117,29 @@ async function confirm() {
         <li v-for="entry in library.entries" :key="entry.id" class="min-w-0 overflow-hidden rounded-lg border">
           <button
             type="button"
-            class="flex h-24 w-full items-center justify-center bg-white p-3 text-slate-600 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+            class="flex h-28 w-full items-center justify-center bg-white p-3 text-slate-600 outline-none transition-colors hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
             :aria-label="`${library.isLocked(entry) ? '解锁' : selectable ? '使用' : '下载'}签名：${entry.name}`"
             @click="useEntry(entry, selectable ? 'select' : 'download')"
           >
             <span v-if="library.isLocked(entry)" class="flex items-center gap-2 text-xs"><LockKeyhole class="size-5" aria-hidden="true" /> 输入 PIN {{ selectable ? '使用' : '下载' }}</span>
-            <img v-else :src="library.previews.get(entry.id)" :alt="entry.name" class="max-h-full max-w-full object-contain">
+            <img v-else :src="library.previews.get(entry.id)" alt="签名预览" class="max-h-full max-w-full object-contain">
           </button>
-          <div class="flex flex-col gap-2 border-t p-3">
-            <div class="flex items-start justify-between gap-2">
-              <div class="min-w-0">
-                <p class="truncate text-sm font-medium" :title="entry.name">
-                  {{ entry.name }}
-                </p>
-                <p class="mt-0.5 text-xs text-muted-foreground">
-                  {{ new Date(entry.createdAt).toLocaleDateString() }}
-                </p>
-              </div>
-              <span class="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+          <div class="flex items-center justify-between gap-3 border-t px-3 py-2.5">
+            <div class="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+              <span>{{ new Date(entry.createdAt).toLocaleDateString() }}</span>
+              <span aria-hidden="true" class="size-1 rounded-full bg-border" />
+              <span class="flex items-center gap-1">
                 <LockKeyhole v-if="library.isLocked(entry)" class="size-3" aria-hidden="true" />
                 <UnlockKeyhole v-else-if="entry.encrypted" class="size-3" aria-hidden="true" />
                 {{ entry.encrypted ? library.isLocked(entry) ? '已加密' : '已解锁' : '无 PIN' }}
               </span>
             </div>
-            <Button variant="outline" size="sm" @click="useEntry(entry, 'download')">
-              <Download aria-hidden="true" /> 下载 PNG 备份
-            </Button>
-            <div class="flex flex-wrap gap-x-3 gap-y-2 text-xs">
-              <Button variant="link" size="sm" class="h-auto p-0 text-xs" @click="ask('rename', entry)">
-                重命名
+            <div class="flex shrink-0 items-center gap-1">
+              <Button variant="ghost" size="icon-sm" :aria-label="`下载签名 PNG 备份：${entry.name}`" title="下载 PNG 备份" @click="useEntry(entry, 'download')">
+                <Download aria-hidden="true" />
               </Button>
-              <Button variant="link" size="sm" class="h-auto p-0 text-xs text-destructive" @click="ask('delete', entry)">
-                删除
+              <Button variant="ghost" size="icon-sm" class="text-destructive hover:bg-destructive/10 hover:text-destructive" :aria-label="`删除签名：${entry.name}`" title="删除签名" @click="ask(entry)">
+                <Trash2 aria-hidden="true" />
               </Button>
             </div>
           </div>
@@ -166,21 +151,12 @@ async function confirm() {
     <Dialog :open="action !== null" @update:open="!busy && !$event && (action = null)">
       <DialogContent class="max-h-[90svh] overflow-y-auto sm:max-w-sm" :show-close-button="!busy">
         <DialogHeader>
-          <DialogTitle>{{ action === 'rename' ? '重命名签名' : '删除此签名？' }}</DialogTitle>
+          <DialogTitle>删除此签名？</DialogTitle>
           <DialogDescription>
-            <template v-if="action === 'rename'">
-              为“{{ target?.name }}”设置一个便于识别的名称。
-            </template>
-            <template v-else>
-              将删除“{{ target?.name }}”，并移除它在当前 PDF 中的全部放置。此操作无法撤销，请先导出 PDF 或下载 PNG 备份。
-            </template>
+            将删除“{{ target?.name }}”，并移除它在当前 PDF 中的全部放置。此操作无法撤销，请先导出 PDF 或下载 PNG 备份。
           </DialogDescription>
         </DialogHeader>
         <form class="flex flex-col gap-4" @submit.prevent="confirm">
-          <div v-if="action === 'rename'" class="flex flex-col gap-2">
-            <Label for="signature-rename">签名名称</Label>
-            <Input id="signature-rename" v-model="name" :maxlength="SIGNATURE_NAME_MAX_LENGTH" :disabled="busy" autofocus />
-          </div>
           <Alert v-if="error" variant="destructive">
             <CircleAlert aria-hidden="true" /><AlertDescription>{{ error }}</AlertDescription>
           </Alert>
@@ -188,9 +164,9 @@ async function confirm() {
             <Button type="button" variant="outline" :disabled="busy" @click="action = null">
               取消
             </Button>
-            <Button type="submit" :variant="action === 'rename' ? 'default' : 'destructive'" :disabled="busy || (action === 'rename' && !name.trim())">
+            <Button type="submit" variant="destructive" :disabled="busy">
               <Spinner v-if="busy" aria-label="正在处理" />
-              {{ action === 'rename' ? '保存名称' : '确认删除' }}
+              确认删除
             </Button>
           </DialogFooter>
         </form>

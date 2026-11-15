@@ -1,23 +1,19 @@
 <script setup lang="ts">
-import type { DateField } from '@/services/date-renderer'
 import type { PreviewPage } from '@/services/pdf-import'
-import { CalendarPlus, CopyPlus, Keyboard, Layers, Pencil, Plus, Trash2, X } from '@lucide/vue'
+import { CopyPlus, Keyboard, Layers, Plus, Trash2, X } from '@lucide/vue'
 import { Button } from '@repo/ui/components/button'
 import { computed, ref } from 'vue'
 
-import { DATE_PLACED_HEIGHT, renderDateImage } from '@/services/date-renderer'
-import { rectBelow } from '@/services/placement'
 import { useSigningStore } from '@/stores/signing'
 
 import BatchDialog from './BatchDialog.vue'
-import DateDialog from './DateDialog.vue'
 
 const props = defineProps<{
-  /** Visible page sizes, to place dates and batch copies in page units */
+  /** Visible page sizes used for batch copies in page units */
   pages: readonly PreviewPage[]
 }>()
 
-defineEmits<{ create: [] }>()
+const emit = defineEmits<{ create: [] }>()
 
 const signing = useSigningStore()
 
@@ -29,60 +25,10 @@ const countBySource = computed(() => {
 })
 const pageCount = computed(() => new Set(signing.placements.map(p => p.pageIndex)).size)
 
-const selectedSource = computed(() => signing.selected && signing.sourceOf(signing.selected.sourceId))
-const selectedNoun = computed(() => (selectedSource.value?.kind === 'date' ? '日期' : '签名'))
 const groupSize = computed(() => {
   const groupId = signing.selected?.groupId
   return groupId ? signing.placements.filter(p => p.groupId === groupId).length : 0
 })
-
-// Dates (PRD FR-09)
-const dateOpen = ref(false)
-/** Date source being edited; `null` creates a new one */
-const editingDateId = ref<string | null>(null)
-/** Placement to put the new date under; `null` arms the date for a click instead */
-const dateAnchorId = ref<string | null>(null)
-const editingDate = computed(() => (editingDateId.value ? signing.sourceOf(editingDateId.value)?.date ?? null : null))
-
-function openDate(editId: string | null, anchorId: string | null) {
-  editingDateId.value = editId
-  dateAnchorId.value = anchorId
-  dateOpen.value = true
-}
-
-function placeDateBelow(dateSourceId: string, anchorId: string) {
-  const anchor = signing.placements.find(p => p.id === anchorId)
-  const source = signing.sourceOf(dateSourceId)
-  const page = anchor && props.pages[anchor.pageIndex]
-  if (!source || !page)
-    return
-  signing.placeSource(source.id, anchor.pageIndex, rectBelow(anchor, page, source.naturalWidth / source.naturalHeight, DATE_PLACED_HEIGHT))
-}
-
-/** Reuses the latest date, so a contract gets the same date everywhere; asks for one the first time. */
-function addDateBelow() {
-  const anchor = signing.selected
-  if (!anchor)
-    return
-  const latest = [...signing.sources].reverse().find(s => s.kind === 'date')
-  if (latest)
-    placeDateBelow(latest.id, anchor.id)
-  else
-    openDate(null, anchor.id)
-}
-
-async function onDateConfirm(field: DateField) {
-  const image = await renderDateImage(field)
-  if (editingDateId.value) {
-    signing.replaceImage(editingDateId.value, image, props.pages, field)
-    return
-  }
-  const source = signing.addSource('date', image, field)
-  if (dateAnchorId.value)
-    placeDateBelow(source.id, dateAnchorId.value)
-  else
-    signing.arm(source.id)
-}
 
 // Batch signing (PRD FR-10)
 const batchOpen = ref(false)
@@ -108,18 +54,14 @@ function onBatchConfirm(pageIndexes: number[]) {
 
     <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
       <div class="grid grid-cols-[1fr_auto] gap-2">
-        <Button @click="$emit('create')">
+        <Button @click="emit('create')">
           <Plus aria-hidden="true" />
           添加签名
-        </Button>
-        <Button variant="outline" title="添加签署日期" @click="openDate(null, null)">
-          <CalendarPlus aria-hidden="true" />
-          日期
         </Button>
       </div>
 
       <p v-if="!signing.sources.length" class="rounded-lg border border-dashed px-4 py-6 text-center text-sm leading-relaxed text-muted-foreground">
-        手写、上传或选用已保存的签名，<br>然后点击页面放置。
+        手写、输入文字、上传或选用已保存的签名，<br>然后点击页面放置。
       </p>
 
       <section v-else class="flex flex-col gap-2">
@@ -130,13 +72,12 @@ function onBatchConfirm(pageIndexes: number[]) {
           <li v-for="source in signing.sources" :key="source.id" class="group relative">
             <button
               type="button"
-              class="flex w-full items-center justify-center rounded-lg border bg-white p-2 outline-none transition-colors hover:border-primary/60 focus-visible:ring-2 focus-visible:ring-ring"
+              class="flex w-full items-center justify-center rounded-lg border bg-white p-2 outline-none transition-colors hover:border-primary/60 focus-visible:ring-2 focus-visible:ring-ring h-20"
               :class="[
-                source.kind === 'date' ? 'h-12 px-10' : 'h-20',
                 signing.armedSourceId === source.id && 'border-primary ring-2 ring-primary/30',
               ]"
               :aria-pressed="signing.armedSourceId === source.id"
-              :aria-label="`放置此${source.kind === 'date' ? '日期' : '签名'}${countBySource.get(source.id) ? `（已放置 ${countBySource.get(source.id)} 处）` : ''}`"
+              :aria-label="`放置此签名${countBySource.get(source.id) ? `（已放置 ${countBySource.get(source.id)} 处）` : ''}`"
               @click="signing.arm(signing.armedSourceId === source.id ? null : source.id)"
             >
               <img :src="source.previewUrl" alt="" class="max-h-full max-w-full object-contain">
@@ -149,23 +90,12 @@ function onBatchConfirm(pageIndexes: number[]) {
             </span>
             <div class="source-actions absolute top-1 right-1 flex opacity-0 group-hover:opacity-100 has-focus-visible:opacity-100 max-md:static max-md:justify-end max-md:opacity-100 pointer-coarse:static pointer-coarse:justify-end pointer-coarse:opacity-100">
               <Button
-                v-if="source.kind === 'date'"
-                variant="ghost"
-                size="icon-sm"
-                class="text-muted-foreground hover:bg-muted hover:text-foreground"
-                aria-label="修改此日期"
-                title="修改此日期"
-                @click="openDate(source.id, null)"
-              >
-                <Pencil class="size-3.5" />
-              </Button>
-              <Button
                 variant="ghost"
                 size="icon-sm"
                 type="button"
                 class="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                :aria-label="`移除此${source.kind === 'date' ? '日期' : '签名'}及其所有放置`"
-                :title="`移除此${source.kind === 'date' ? '日期' : '签名'}及其所有放置`"
+                aria-label="移除此签名及其所有放置"
+                title="移除此签名及其所有放置"
                 @click="signing.removeSource(source.id)"
               >
                 <X class="size-3.5" />
@@ -177,7 +107,7 @@ function onBatchConfirm(pageIndexes: number[]) {
 
       <section v-if="signing.selected" class="flex flex-col gap-2 rounded-lg border bg-background p-3">
         <h2 class="text-xs font-medium">
-          已选中{{ selectedNoun }} · 第 {{ signing.selected.pageIndex + 1 }} 页
+          已选中签名 · 第 {{ signing.selected.pageIndex + 1 }} 页
           <span v-if="groupSize > 1" class="font-normal text-muted-foreground">· 批量组 {{ groupSize }} 处</span>
         </h2>
         <p class="flex items-start gap-1.5 text-xs leading-relaxed text-muted-foreground">
@@ -187,10 +117,6 @@ function onBatchConfirm(pageIndexes: number[]) {
         <Button variant="outline" size="sm" :disabled="pages.length < 2" @click="batchOpen = true">
           <CopyPlus aria-hidden="true" />
           应用到多页
-        </Button>
-        <Button v-if="selectedSource?.kind !== 'date'" variant="outline" size="sm" @click="addDateBelow">
-          <CalendarPlus aria-hidden="true" />
-          在下方添加日期
         </Button>
         <div class="grid gap-2" :class="groupSize > 1 && 'grid-cols-2'">
           <Button variant="outline" size="sm" class="text-destructive hover:text-destructive" @click="signing.remove(signing.selected.id)">
@@ -212,7 +138,6 @@ function onBatchConfirm(pageIndexes: number[]) {
       </section>
     </div>
 
-    <DateDialog v-model:open="dateOpen" :initial="editingDate" :confirm-label="dateAnchorId ? '添加到签名下方' : undefined" @confirm="onDateConfirm" />
-    <BatchDialog v-model:open="batchOpen" :page-count="pages.length" :existing-pages="existingPages" :noun="selectedNoun" @confirm="onBatchConfirm" />
+    <BatchDialog v-model:open="batchOpen" :page-count="pages.length" :existing-pages="existingPages" @confirm="onBatchConfirm" />
   </aside>
 </template>

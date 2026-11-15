@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { SignatureImage } from '@/services/signature-image'
 import type { SignatureSource } from '@/types/signature'
-import { CircleAlert, Download } from '@lucide/vue'
+import { CircleAlert } from '@lucide/vue'
 import { Alert, AlertDescription } from '@repo/ui/components/alert'
 import { Button } from '@repo/ui/components/button'
 import {
@@ -12,50 +12,50 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@repo/ui/components/dialog'
-import { Input } from '@repo/ui/components/input'
-import { Label } from '@repo/ui/components/label'
 import { Spinner } from '@repo/ui/components/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@repo/ui/components/tabs'
 import { computed, ref, useTemplateRef, watch } from 'vue'
 
 import LibraryList from '@/components/library/LibraryList.vue'
 import PinDialog from '@/components/library/PinDialog.vue'
-import { downloadBytes, signaturePngName } from '@/services/download'
-import { SIGNATURE_NAME_MAX_LENGTH, vaultErrorMessage } from '@/services/signature-vault'
+import { vaultErrorMessage } from '@/services/signature-vault'
 import { useLibraryStore } from '@/stores/library'
 
 import SignatureDrawPad from './SignatureDrawPad.vue'
+import SignatureTextPad from './SignatureTextPad.vue'
 import SignatureUpload from './SignatureUpload.vue'
 
 const props = defineProps<{ saveOnly?: boolean }>()
-const emit = defineEmits<{ create: [kind: SignatureSource['kind'], image: SignatureImage, libraryId?: string] }>()
+const emit = defineEmits<{
+  create: [kind: SignatureSource['kind'], image: SignatureImage, libraryId?: string]
+}>()
 const open = defineModel<boolean>('open', { required: true })
 const library = useLibraryStore()
-const tab = ref<'library' | 'draw' | 'image'>('draw')
+const tab = ref<'library' | 'draw' | 'text' | 'image'>('draw')
 const drawEmpty = ref(true)
 const expanded = ref(false)
 const uploaded = ref<SignatureImage | null>(null)
+const generated = ref<SignatureImage | null>(null)
 const busy = ref(false)
 const drawPad = useTemplateRef('drawPad')
 const save = computed(() => props.saveOnly || library.settings.autoSave)
-const name = ref('全名')
 const error = ref<string | null>(null)
 const consentOpen = ref(false)
 const consentGiven = ref(false)
 const draftRevision = ref(0)
 const unlockOpen = ref(false)
 
-const hasImage = computed(() => tab.value === 'draw' ? !drawEmpty.value : tab.value === 'image' && uploaded.value !== null)
-const ready = computed(() => hasImage.value && (!save.value || (library.available && !library.full && name.value.trim())))
+const hasImage = computed(() => tab.value === 'draw' ? !drawEmpty.value : tab.value === 'text' ? generated.value !== null : tab.value === 'image' && uploaded.value !== null)
+const ready = computed(() => hasImage.value && (!save.value || (library.available && !library.full)))
 
 // Every opening starts from a blank pad
 watch(open, async (value) => {
   expanded.value = false
   unlockOpen.value = false
   uploaded.value = null
+  generated.value = null
   if (value) {
     drawEmpty.value = true
-    name.value = '全名'
     error.value = null
     consentOpen.value = false
     tab.value = props.saveOnly || library.entries.length ? 'library' : 'draw'
@@ -74,36 +74,33 @@ function selectSaved(id: string) {
   open.value = false
 }
 
-async function confirm(backup = false) {
-  if (busy.value || !hasImage.value || (!backup && !ready.value))
+async function confirm() {
+  if (busy.value || !hasImage.value || !ready.value)
     return
-  if (!backup && save.value && library.locked) {
+  if (save.value && library.locked) {
     unlockOpen.value = true
     return
   }
-  if (!backup && save.value && !consentGiven.value && library.entries.length === 0) {
+  if (save.value && !consentGiven.value && library.entries.length === 0) {
     consentOpen.value = true
     return
   }
   busy.value = true
   error.value = null
   try {
-    const image = tab.value === 'draw' ? await drawPad.value?.toImage() : uploaded.value
+    const image = tab.value === 'draw' ? await drawPad.value?.toImage() : tab.value === 'text' ? generated.value : uploaded.value
     if (!image)
       return
-    if (backup) {
-      downloadBytes(image.pngBytes, signaturePngName(name.value), 'image/png')
-      return
-    }
-    const entry = save.value ? await library.save(name.value, image) : null
+    const entry = save.value ? await library.save(`签名 ${library.entries.length + 1}`, image) : null
     if (props.saveOnly) {
       draftRevision.value++
       uploaded.value = null
+      generated.value = null
       drawEmpty.value = true
       tab.value = 'library'
       return
     }
-    emit('create', tab.value === 'draw' ? 'draw' : 'image', image, entry?.id)
+    emit('create', tab.value === 'draw' ? 'draw' : tab.value === 'text' ? 'text' : 'image', image, entry?.id)
     open.value = false
   }
   catch (caught) {
@@ -131,59 +128,53 @@ function handleEscape(event: KeyboardEvent) {
 <template>
   <Dialog :open="open" @update:open="!busy && (open = $event)">
     <DialogContent
-      class="signature-dialog max-h-[calc(100svh-1rem)] overflow-y-auto sm:max-w-xl"
+      class="signature-dialog flex h-[calc(100svh-1rem)] max-h-[calc(100svh-1rem)] flex-col overflow-hidden sm:h-[min(42rem,calc(100svh-2rem))] sm:max-w-xl"
       :class="expanded && 'signature-dialog-expanded translate-x-0 translate-y-0'"
       :show-close-button="!busy && !expanded"
       @escape-key-down="handleEscape"
     >
-      <DialogHeader :class="expanded && 'sr-only'">
+      <DialogHeader class="shrink-0" :class="expanded && 'sr-only'">
         <DialogTitle>{{ saveOnly ? '我的签名' : '添加签名' }}</DialogTitle>
-        <DialogDescription>{{ saveOnly ? '管理本设备签名，或手写、上传一个新签名。' : '选择已有签名，或手写、上传一个新签名，确认后点击页面放置。' }} 签名只在本机浏览器中处理。</DialogDescription>
       </DialogHeader>
 
-      <Tabs v-model="tab" class="gap-3" :class="expanded && 'min-h-0 flex-1'">
-        <TabsList v-show="!expanded" class="grid w-full grid-cols-3">
-          <TabsTrigger value="library" :disabled="busy">
-            我的签名（{{ library.entries.length }}）
-          </TabsTrigger>
-          <TabsTrigger value="draw" :disabled="busy">
-            手写
-          </TabsTrigger>
-          <TabsTrigger value="image" :disabled="busy">
-            上传图片
-          </TabsTrigger>
-        </TabsList>
-        <TabsContent value="library">
-          <LibraryList :selectable="!saveOnly" @select="selectSaved" @create="tab = 'draw'" />
-        </TabsContent>
-        <TabsContent value="draw" force-mount class="data-[state=inactive]:hidden" :class="expanded && 'flex min-h-0 flex-col'">
-          <SignatureDrawPad :key="draftRevision" ref="drawPad" v-model:expanded="expanded" @change="drawEmpty = $event" />
-        </TabsContent>
-        <TabsContent value="image" force-mount class="data-[state=inactive]:hidden">
-          <SignatureUpload :key="draftRevision" @change="uploaded = $event" />
-        </TabsContent>
-      </Tabs>
+      <div class="signature-dialog-body flex min-h-0 flex-1 flex-col gap-4 px-1 pb-1" :class="expanded ? 'overflow-hidden' : 'overflow-y-auto overscroll-contain'">
+        <Tabs v-model="tab" class="gap-3" :class="expanded ? 'min-h-0 flex-1' : 'shrink-0'">
+          <TabsList v-show="!expanded" class="grid h-auto w-full grid-cols-4 [&>button]:min-h-11 [&>button]:px-1 [&>button]:text-xs sm:[&>button]:text-sm">
+            <TabsTrigger value="library" :disabled="busy">
+              我的签名（{{ library.entries.length }}）
+            </TabsTrigger>
+            <TabsTrigger value="draw" :disabled="busy">
+              手写
+            </TabsTrigger>
+            <TabsTrigger value="text" :disabled="busy">
+              文字
+            </TabsTrigger>
+            <TabsTrigger value="image" :disabled="busy">
+              上传图片
+            </TabsTrigger>
+          </TabsList>
+          <TabsContent value="library">
+            <LibraryList :selectable="!saveOnly" @select="selectSaved" @create="tab = 'draw'" />
+          </TabsContent>
+          <TabsContent value="draw" force-mount class="data-[state=inactive]:hidden" :class="expanded && 'flex min-h-0 flex-col'">
+            <SignatureDrawPad :key="draftRevision" ref="drawPad" v-model:expanded="expanded" @change="drawEmpty = $event" />
+          </TabsContent>
+          <TabsContent value="text" force-mount class="data-[state=inactive]:hidden">
+            <SignatureTextPad :key="draftRevision" :disabled="busy" @change="generated = $event" />
+          </TabsContent>
+          <TabsContent value="image" force-mount class="data-[state=inactive]:hidden">
+            <SignatureUpload :key="draftRevision" @change="uploaded = $event" />
+          </TabsContent>
+        </Tabs>
 
-      <div v-if="tab !== 'library' && save" v-show="!expanded" class="flex flex-col gap-2">
-        <Label for="signature-name">签名名称</Label>
-        <Input id="signature-name" v-model="name" :disabled="busy" :maxlength="SIGNATURE_NAME_MAX_LENGTH" placeholder="例如：全名、简签" />
-        <p v-if="!library.available || library.full" class="text-xs text-destructive">
-          {{ library.full ? '最多保存 20 个签名，请先删除不用的签名。' : '当前浏览器无法保存签名，可下载 PNG 备份。' }}
-        </p>
+        <Alert v-if="error" variant="destructive" class="shrink-0">
+          <CircleAlert aria-hidden="true" /><AlertDescription>{{ error }}</AlertDescription>
+        </Alert>
       </div>
-      <Alert v-if="error" variant="destructive">
-        <CircleAlert aria-hidden="true" /><AlertDescription>{{ error }}</AlertDescription>
-      </Alert>
-      <DialogFooter v-show="!expanded" class="max-sm:flex-col-reverse max-sm:gap-2">
-        <Button class="max-sm:w-full" variant="outline" :disabled="busy" @click="open = false">
-          取消
-        </Button>
-        <Button v-if="tab !== 'library'" class="max-sm:w-full" variant="outline" :disabled="!hasImage || busy" @click="confirm(true)">
-          <Download aria-hidden="true" /> 下载 PNG
-        </Button>
-        <Button v-if="tab !== 'library'" class="max-sm:w-full" :disabled="!ready || busy" @click="confirm()">
+      <DialogFooter v-show="!expanded" class="shrink-0">
+        <Button v-if="tab !== 'library'" class="w-full" :disabled="!ready || busy" @click="confirm()">
           <Spinner v-if="busy" aria-label="正在处理" />
-          {{ saveOnly ? '保存签名' : save ? '保存并使用' : '使用此签名' }}
+          {{ saveOnly ? '保存签名' : '使用此签名' }}
         </Button>
       </DialogFooter>
 
@@ -249,6 +240,10 @@ function handleEscape(event: KeyboardEvent) {
     max-width: calc(100% - 1rem);
     gap: 0.75rem;
     padding: 1rem;
+  }
+
+  .signature-dialog-body {
+    gap: 0.75rem;
   }
 }
 </style>

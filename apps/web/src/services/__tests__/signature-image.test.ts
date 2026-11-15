@@ -1,8 +1,10 @@
+// @vitest-environment happy-dom
+
 import { describe, expect, it } from 'vitest'
 
 import { signedFileName } from '../download'
 import { IMAGE_MAX_BYTES, isAcceptedImage } from '../image-normalizer'
-import { alphaBounds, fitWithin, padBounds } from '../signature-image'
+import { alphaBounds, fitWithin, padBounds, stylizeSignature } from '../signature-image'
 
 /** RGBA pixels of a `width` × `height` image with the listed pixels opaque */
 function image(width: number, height: number, opaque: Array<[number, number]>) {
@@ -27,7 +29,6 @@ describe('alphaBounds', () => {
     expect(alphaBounds(image(5, 5, []), 5, 5)).toBeNull()
   })
 })
-
 describe('padBounds', () => {
   it('adds padding without leaving the image', () => {
     expect(padBounds({ x: 10, y: 10, width: 20, height: 5 }, 8, 100, 100)).toEqual({ x: 2, y: 2, width: 36, height: 21 })
@@ -43,6 +44,21 @@ describe('fitWithin', () => {
   })
 })
 
+describe('stylizeSignature', () => {
+  it('keeps the original canvas for the original style', () => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 20
+    canvas.height = 10
+    expect(stylizeSignature(canvas, 'original')).toBe(canvas)
+  })
+
+  it('falls back to copying the source when replay data is unavailable', () => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 20
+    canvas.height = 10
+    expect(stylizeSignature(canvas, 'natural')).toBe(canvas)
+  })
+})
 describe('isAcceptedImage', () => {
   const file = (size: number, type: string) => new File([new Uint8Array(size)], 'sig', { type })
 
