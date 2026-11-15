@@ -67,24 +67,10 @@ describe('editorView', () => {
     }
   })
 
-  it('opens mobile tools and returns to the PDF when a source is armed', async () => {
+  it('keeps the mobile footer focused on adding signatures', async () => {
     const wrapper = mountEditor({ doc: doc() })
-    const toggle = wrapper.get('[aria-controls="signature-tools"]')
-    const tools = wrapper.get('#signature-tools')
-    expect(toggle.attributes('aria-expanded')).toBe('false')
-    expect(tools.classes()).toContain('max-md:hidden')
-
-    await toggle.trigger('click')
-    expect(toggle.attributes('aria-expanded')).toBe('true')
-    expect(tools.classes()).not.toContain('max-md:hidden')
-    expect(tools.text()).toContain('添加签名')
-
-    const signing = useSigningStore()
-    signing.arm(signing.addSource('image', { pngBytes: new Uint8Array([1]), width: 300, height: 100 }).id)
-    await flushPromises()
-
-    expect(toggle.attributes('aria-expanded')).toBe('false')
-    expect(wrapper.text()).toContain('点击页面放置签名')
+    expect(wrapper.find('[aria-controls="signature-tools"]').exists()).toBe(false)
+    expect(wrapper.find('nav[aria-label="签名操作"] button').text()).toContain('添加签名')
   })
 
   it('warns that existing approval signatures will be reported as modified (FR-01)', () => {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ImportedPdf } from '@/services/pdf-import'
-import { CircleAlert, Download, FileText, FolderOpen, MousePointerClick, Plus, ShieldAlert, SlidersHorizontal, X } from '@lucide/vue'
+import { CircleAlert, Download, FileText, FolderOpen, MousePointerClick, Plus, ShieldAlert, X } from '@lucide/vue'
 import { Alert, AlertDescription } from '@repo/ui/components/alert'
 import {
   AlertDialog,
@@ -14,7 +14,7 @@ import {
 } from '@repo/ui/components/alert-dialog'
 import { Button } from '@repo/ui/components/button'
 import { Spinner } from '@repo/ui/components/spinner'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
 import AppLogo from '@/components/AppLogo.vue'
 import ExportDialog from '@/components/ExportDialog.vue'
@@ -56,14 +56,8 @@ const confirmingCertification = computed(() => certified.value && !certification
 
 const signing = useSigningStore()
 const creating = ref(false)
-const toolsOpen = ref(false)
-watch(() => signing.armedSourceId, (sourceId) => {
-  if (sourceId)
-    toolsOpen.value = false
-})
 
 function createSignature() {
-  toolsOpen.value = false
   creating.value = true
 }
 
@@ -174,10 +168,8 @@ async function runExport() {
         </template>
       </PdfViewer>
       <SignaturePanel
-        id="signature-tools"
         :pages="doc.pages"
-        class="shrink-0 border-sidebar-border max-md:max-h-[42svh] max-md:border-t max-md:shadow-[0_-8px_24px_rgb(0_0_0/0.08)] md:w-64 md:border-l"
-        :class="!toolsOpen && 'max-md:hidden'"
+        class="shrink-0 border-sidebar-border max-md:hidden max-md:max-h-[42svh] max-md:border-t max-md:shadow-[0_-8px_24px_rgb(0_0_0/0.08)] md:w-64 md:border-l"
         @create="createSignature"
       />
 
@@ -196,10 +188,6 @@ async function runExport() {
       <Button class="min-h-12 flex-1 rounded-lg shadow-sm" @click="createSignature">
         <Plus aria-hidden="true" />
         添加签名
-      </Button>
-      <Button variant="outline" class="min-h-12 flex-1 rounded-lg" aria-controls="signature-tools" :aria-expanded="toolsOpen" @click="toolsOpen = !toolsOpen">
-        <SlidersHorizontal aria-hidden="true" />
-        {{ toolsOpen ? '收起工具' : signing.selected ? '编辑选中项' : '签名工具' }}
       </Button>
     </nav>
 
