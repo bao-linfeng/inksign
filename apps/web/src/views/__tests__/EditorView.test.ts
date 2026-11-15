@@ -67,10 +67,29 @@ describe('editorView', () => {
     }
   })
 
-  it('keeps the mobile footer focused on adding signatures', async () => {
+  it('provides a mobile signature tools drawer', async () => {
     const wrapper = mountEditor({ doc: doc() })
-    expect(wrapper.find('[aria-controls="signature-tools"]').exists()).toBe(false)
+    const toolsButton = wrapper.find('[aria-controls="signature-tools"]')
+    expect(toolsButton.exists()).toBe(true)
+    expect(toolsButton.text()).toContain('签名工具')
     expect(wrapper.find('nav[aria-label="签名操作"] button').text()).toContain('添加签名')
+    expect(wrapper.find('.signature-panel').classes()).toContain('max-md:hidden')
+
+    await toolsButton.trigger('click')
+    expect(toolsButton.attributes('aria-expanded')).toBe('true')
+    expect(wrapper.find('.signature-panel').classes()).not.toContain('max-md:hidden')
+  })
+
+  it('closes the mobile tools drawer when arming a signature', async () => {
+    const wrapper = mountEditor({ doc: doc() })
+    const signing = useSigningStore()
+    const source = signing.addSource('draw', { pngBytes: new Uint8Array([1]), width: 300, height: 100 })
+    await wrapper.find('[aria-controls="signature-tools"]').trigger('click')
+    signing.arm(source.id)
+    await flushPromises()
+
+    expect(wrapper.find('.signature-panel').classes()).toContain('max-md:hidden')
+    expect(wrapper.find('[aria-controls="signature-tools"]').attributes('aria-expanded')).toBe('false')
   })
 
   it('warns that existing approval signatures will be reported as modified (FR-01)', () => {
