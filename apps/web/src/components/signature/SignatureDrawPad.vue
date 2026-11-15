@@ -48,23 +48,46 @@ let capturedPointer: number | undefined
 let ratio = 2
 let renderRevision = 0
 let rawStrokes: ReturnType<typeof cloneDrawnStrokes> = []
-let displayScale = 1
+let displayScaleX = 1
+let displayScaleY = 1
+let displayWidthScale = 1
 let displayDx = 0
 let displayDy = 0
+let layoutWidth = 0
+let layoutHeight = 0
 let renderedStyle: SignatureStyle = 'original'
 
 /** Matches the backing store to the displayed size, keeping what was drawn. */
 function fitCanvas() {
   const el = canvas.value
-  if (drawing.value || !el || !pad || el.offsetWidth === 0 || el.offsetHeight === 0)
+  if (!el || !pad || el.offsetWidth === 0 || el.offsetHeight === 0)
+    return
+  if (drawing.value)
     return
   ratio = Math.max(window.devicePixelRatio || 1, 2)
   const width = Math.round(el.offsetWidth * ratio)
   const height = Math.round(el.offsetHeight * ratio)
   if (el.width === width && el.height === height)
     return
-  let strokes = cloneDrawnStrokes(pad.toData())
+  const previousWidth = layoutWidth || el.offsetWidth
+  const previousHeight = layoutHeight || el.offsetHeight
+  const resizeScaleX = previousWidth ? el.offsetWidth / previousWidth : 1
+  const resizeScaleY = previousHeight ? el.offsetHeight / previousHeight : 1
+  const baseScaleX = displayScaleX * resizeScaleX
+  const baseScaleY = displayScaleY * resizeScaleY
+  const baseWidthScale = Math.min(baseScaleX, baseScaleY)
+  const resizeWidthScale = baseWidthScale / displayWidthScale
+  let strokes = cloneDrawnStrokes(pad.toData()).map(group => ({
+    ...group,
+    minWidth: group.minWidth * resizeWidthScale,
+    maxWidth: group.maxWidth * resizeWidthScale,
+    dotSize: group.dotSize * resizeWidthScale,
+    points: group.points.map(point => ({ ...point, x: point.x * resizeScaleX, y: point.y * resizeScaleY })),
+  }))
   const points = strokes.flatMap(group => group.points)
+  let fitScale = 1
+  let dx = 0
+  let dy = 0
   if (points.length) {
     const { minX, maxX, minY, maxY } = points.reduce((bounds, point) => ({
       minX: Math.min(bounds.minX, point.x),
@@ -73,25 +96,24 @@ function fitCanvas() {
       maxY: Math.max(bounds.maxY, point.y),
     }), { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity })
     const padding = Math.max(...strokes.map(group => group.maxWidth), 3) + 2
-    const scale = Math.min(1, (el.offsetWidth - 2 * padding) / (maxX - minX || 1), (el.offsetHeight - 2 * padding) / (maxY - minY || 1))
-    const dx = Math.max(padding - minX * scale, Math.min(0, el.offsetWidth - padding - maxX * scale))
-    const dy = Math.max(padding - minY * scale, Math.min(0, el.offsetHeight - padding - maxY * scale))
+    fitScale = Math.min(1, (el.offsetWidth - 2 * padding) / (maxX - minX || 1), (el.offsetHeight - 2 * padding) / (maxY - minY || 1))
+    dx = Math.max(padding - minX * fitScale, Math.min(0, el.offsetWidth - padding - maxX * fitScale))
+    dy = Math.max(padding - minY * fitScale, Math.min(0, el.offsetHeight - padding - maxY * fitScale))
     strokes = strokes.map(group => ({
       ...group,
-      minWidth: group.minWidth * scale,
-      maxWidth: group.maxWidth * scale,
-      dotSize: group.dotSize * scale,
-      points: group.points.map(point => ({ ...point, x: point.x * scale + dx, y: point.y * scale + dy })),
+      minWidth: group.minWidth * fitScale,
+      maxWidth: group.maxWidth * fitScale,
+      dotSize: group.dotSize * fitScale,
+      points: group.points.map(point => ({ ...point, x: point.x * fitScale + dx, y: point.y * fitScale + dy })),
     }))
-    displayScale = scale
-    displayDx = dx
-    displayDy = dy
   }
-  else {
-    displayScale = 1
-    displayDx = 0
-    displayDy = 0
-  }
+  displayScaleX = baseScaleX * fitScale
+  displayScaleY = baseScaleY * fitScale
+  displayWidthScale = baseWidthScale * fitScale
+  displayDx = dx
+  displayDy = dy
+  layoutWidth = el.offsetWidth
+  layoutHeight = el.offsetHeight
   el.width = width
   el.height = height
   el.getContext('2d')!.scale(ratio, ratio)
@@ -229,10 +251,10 @@ onMounted(() => {
     else {
       rawStrokes = current.map(group => ({
         ...group,
-        minWidth: group.minWidth / displayScale,
-        maxWidth: group.maxWidth / displayScale,
-        dotSize: group.dotSize / displayScale,
-        points: group.points.map(point => ({ ...point, x: (point.x - displayDx) / displayScale, y: (point.y - displayDy) / displayScale })),
+        minWidth: group.minWidth / displayWidthScale,
+        maxWidth: group.maxWidth / displayWidthScale,
+        dotSize: group.dotSize / displayWidthScale,
+        points: group.points.map(point => ({ ...point, x: (point.x - displayDx) / displayScaleX, y: (point.y - displayDy) / displayScaleY })),
       }))
     }
     fitCanvas()

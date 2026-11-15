@@ -109,6 +109,7 @@ describe('signatureDrawPad resizing', () => {
   it('fits landscape strokes into portrait without clipping or distorting, then exports', async () => {
     const wrapper = mountPad()
     draw()
+    const original = structuredClone(mock.strokes)
     mock.width = 300
     mock.height = 256
     mock.resize()
@@ -116,11 +117,11 @@ describe('signatureDrawPad resizing', () => {
     const [first, last] = mock.strokes[0]!.points
     expect(first!.x).toBeGreaterThanOrEqual(5)
     expect(last!.x).toBeLessThanOrEqual(295)
-    expect(last!.y).toBeLessThanOrEqual(251)
-    expect((last!.x - first!.x) / (last!.y - first!.y)).toBeCloseTo(660 / 210)
-    expect(mock.strokes[0]!.minWidth).toBeCloseTo(1.5 * 290 / 660)
-    expect(mock.strokes[0]!.maxWidth).toBeCloseTo(1.5 * 290 / 660)
-    expect(mock.strokes[0]!.dotSize).toBeCloseTo(1.5 * 290 / 660)
+    expect(last!.y).toBeCloseTo(250 * 256 / 280)
+    expect((last!.x - first!.x) / (last!.y - first!.y)).toBeCloseTo((660 * 300 / 760) / (210 * 256 / 280))
+    expect(mock.strokes[0]!.minWidth).toBeCloseTo(1.5 * Math.min(300 / 760, 256 / 280))
+    expect(mock.strokes[0]!.maxWidth).toBeCloseTo(1.5 * Math.min(300 / 760, 256 / 280))
+    expect(mock.strokes[0]!.dotSize).toBeCloseTo(1.5 * Math.min(300 / 760, 256 / 280))
     expect(last).toMatchObject({ time: 20, pressure: 0.7 })
     expect(await wrapper.vm.toImage()).toMatchObject({ width: 600, height: 200 })
     expect(trimCanvas).toHaveBeenCalled()
@@ -129,7 +130,12 @@ describe('signatureDrawPad resizing', () => {
     mock.width = 760
     mock.height = 280
     mock.resize()
-    expect(mock.strokes).toEqual(fitted)
+    for (const [index, point] of mock.strokes[0]!.points.entries()) {
+      expect(point.x).toBeCloseTo(original[0]!.points[index]!.x)
+      expect(point.y).toBeCloseTo(original[0]!.points[index]!.y)
+    }
+    expect(mock.strokes[0]!.minWidth).toBeCloseTo(original[0]!.minWidth)
+    expect(fitted[0]!.points).not.toEqual(original[0]!.points)
     expect(wrapper.emitted('change')).toEqual([[false]])
   })
 
@@ -145,12 +151,39 @@ describe('signatureDrawPad resizing', () => {
     mock.width = 800
     mock.height = 300
     mock.resize()
-    expect(mock.strokes).toEqual(original)
+    expect(mock.strokes[0]!.points[0]!.x / mock.width).toBeCloseTo(original[0]!.points[0]!.x / 760)
+    expect(mock.strokes[0]!.points[0]!.y / mock.height).toBeCloseTo(original[0]!.points[0]!.y / 280)
     await wrapper.get('[aria-label="蓝色"]').trigger('click')
     expect(mock.strokes[0]!.penColor).not.toBe(original[0]!.penColor)
-    expect(mock.strokes[0]!.points).toEqual(original[0]!.points)
+    const expanded = structuredClone(mock.strokes[0]!.points)
+    expect(expanded).not.toEqual(original[0]!.points)
     await wrapper.setProps({ expanded: false })
-    expect(mock.strokes[0]!.points).toEqual(original[0]!.points)
+    mock.width = 760
+    mock.height = 280
+    mock.resize()
+    expect(mock.strokes[0]!.points[0]!.x / mock.width).toBeCloseTo(original[0]!.points[0]!.x / 760)
+    expect(mock.strokes[0]!.points[0]!.y / mock.height).toBeCloseTo(original[0]!.points[0]!.y / 280)
+    expect(mock.strokes[0]!.points).not.toEqual(expanded)
+  })
+
+  it('keeps stroke position proportional when switching between normal and expanded sizes', () => {
+    mountPad()
+    draw()
+    const normal = structuredClone(mock.strokes[0]!)
+
+    mock.width = 1200
+    mock.height = 600
+    mock.resize()
+    const expanded = mock.strokes[0]!
+    expect(expanded.points[0]!.x / mock.width).toBeCloseTo(normal.points[0]!.x / 760)
+    expect(expanded.points[0]!.y / mock.height).toBeCloseTo(normal.points[0]!.y / 280)
+
+    mock.width = 760
+    mock.height = 280
+    mock.resize()
+    const returned = mock.strokes[0]!
+    expect(returned.points[0]!.x / mock.width).toBeCloseTo(normal.points[0]!.x / 760)
+    expect(returned.points[0]!.y / mock.height).toBeCloseTo(normal.points[0]!.y / 280)
   })
 
   it('does not export blank or cleared drawings and releases resize listeners', async () => {
@@ -191,7 +224,7 @@ describe('signatureDrawPad resizing', () => {
     expect(mock.strokes).toHaveLength(1)
     expect(mock.strokes[0]!.points).toHaveLength(3)
     expect(mock.strokes[0]!.points[2]).toMatchObject({ time: 30, pressure: 0.8 })
-    expect(mock.strokes[0]!.points[2]!.x).toBeCloseTo(295)
+    expect(mock.strokes[0]!.points[2]!.x).toBeCloseTo(740 * 300 / 760)
     expect(mock.clear).toHaveBeenCalledTimes(1)
     expect(mock.fromData).toHaveBeenCalledTimes(1)
   })
